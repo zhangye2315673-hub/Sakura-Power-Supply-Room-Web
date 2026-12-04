@@ -16,7 +16,7 @@ canvas{display:block}
 </style></head><body>
 <div id="hud"><span>🏘️ <b id="sc">0</b></span><span>回合 <b id="tn">0</b></span><div id="bar"><div id="fill"></div><div id="line"></div></div></div>
 <canvas id="c"></canvas>
-<div id="tip">点一格：它和周围一起翻面。👁 = 下回合会被黑转的格。一格和邻居全亮 → 结村🏘️，岛长大。黑到红线 = 被支配。</div>
+<div id="tip"><b>目标：让一格和它周围都变绿 → 变成村子🏘️</b><br>点一下=预览（变黑/变亮/金圈=会结村），再点同一格=确认。红框👁=这回合后会被黑转。虚线金框=能结村的格（前3回合提示）。</div>
 <div id="over"><div id="ot"></div><button onclick="start()">再来一局</button></div>
 <script>
 const D=[[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]];
@@ -32,8 +32,11 @@ function start(){
   cells=new Map();const R=2;
   for(let q=-R;q<=R;q++)for(let r=-R;r<=R;r++)if(Math.abs(q+r)<=R)cells.set(K(q,r),newCell('D'));
   cells.get('0,0').s='T';for(const[a,b]of D)cells.get(K(a,b)).s='L';
-  turn=0;score=0;over=false;anim=[];document.getElementById('over').style.display='none';
-  pickMarks();upd();
+  turn=0;score=0;over=false;anim=[];sel=null;document.getElementById('over').style.display='none';
+  for(let g=0;g<200;g++){ // 开局保证至少一步能结村
+    for(const[k,c]of cells)if(c.s!='T')c.s=(Math.abs(+k.split(',')[0])+Math.abs(+k.split(',')[1])+Math.abs(-k.split(',')[0]-k.split(',')[1]))/2<=1?'L':(Math.random()<.25?'L':'D');
+    pickMarks();calcHints();if(hints.length)break}
+  upd();
 }
 function pickMarks(){
   const c=[...cells].filter(([k,v])=>v.s=='L'||v.s=='V').map(([k])=>k);
@@ -41,15 +44,22 @@ function pickMarks(){
   while(marks.length<n&&c.length)marks.push(c.splice(Math.floor(Math.random()*c.length),1)[0]);
 }
 function setS(k,s,delay){const c=cells.get(k);anim.push({k,from:c.s,to:s,t0:performance.now()+delay});c.s=s}
+function sim(k){const st=new Map([...cells].map(([a,c])=>[a,c.s]));
+  [k,...nb(k)].forEach(x=>{const v=st.get(x);if(v=='L')st.set(x,'D');else if(v=='D')st.set(x,'L')});
+  marks.forEach(m=>{const v=st.get(m);if(v=='L'||v=='V')st.set(m,'D')});
+  const vil=[...st].filter(([a,v])=>v=='L'&&nb(a).every(n=>st.get(n)!='D')).map(([a])=>a);return{st,vil}}
+let sel=null,hints=[];
+function calcHints(){hints=[];if(turn>=3)return;let b=0;for(const[k,c]of cells){if(c.s!='L'&&c.s!='D')continue;const n=sim(k).vil.length;if(n>b){b=n;hints=[k]}else if(n==b&&n>0)hints.push(k)}}
 function tap(k){
   if(over||anim.length)return;const c=cells.get(k);if(!c||c.s=='T'||c.s=='V')return;
+  if(sel!==k){sel=k;return}sel=null;
   [k,...nb(k)].forEach((x,i)=>{const s=cells.get(x).s;if(s=='L')setS(x,'D',i?60:0);else if(s=='D')setS(x,'L',i?60:0)});
   setTimeout(()=>{ // 黑潮
     marks.forEach(m=>{const s=cells.get(m).s;if(s=='L'||s=='V')setS(m,'D',0)});
     setTimeout(()=>{bloom();turn++;
       const dk=[...cells.values()].filter(v=>v.s=='D').length;
       if(dk>=0.7*cells.size){end();return}
-      pickMarks();upd()},380);
+      pickMarks();calcHints();upd()},380);
   },420);
 }
 function bloom(){
@@ -75,7 +85,7 @@ function hex(x,y,s,sy){ctx.beginPath();for(let i=0;i<6;i++){const a=Math.PI/3*i;
 const COL={L:'#7cc96b',D:'#3a2450',T:'#9be38a',V:'#f2c65a',N:'#0f1622'};
 function frame(now){ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);layout();
   anim=anim.filter(a=>now-a.t0<340);
-  const pv=hoverK&&!over&&cells.has(hoverK)&&!['T','V'].includes(cells.get(hoverK).s)?[hoverK,...nb(hoverK)]:[];
+  const pv=sel&&!over?[sel,...nb(sel)]:[];const P=sel&&!over?sim(sel):null;
   for(const[k,c]of cells){const[x,y]=px(k);let s=c.s,sy=1;
     const a=anim.find(a=>a.k==k);
     if(a){const p=Math.max(0,(now-a.t0)/340);if(p<.5){s=a.from;sy=1-p*2}else{sy=(p-.5)*2}if(a.from=='N'&&p<.5)continue}
@@ -84,6 +94,10 @@ function frame(now){ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);lay
     hex(x,y+S*.18,S*.95,1);ctx.fillStyle=s=='D'?'#1d1028':s=='N'?'#0000':'#4c3b2a';ctx.fill();
     hex(x,y,S*.95,sy);ctx.fillStyle=COL[s];ctx.fill();
     if(pv.includes(k)){ctx.lineWidth=3;ctx.strokeStyle='#fff';ctx.stroke()}
+    if(P&&!a&&P.st.get(k)!=c.s&&c.s!='T'){hex(x,y,S*.95,sy);ctx.fillStyle=P.st.get(k)=='D'?'#1a0a24dd':'#8fe07acc';ctx.fill()}
+    if(P&&!a&&P.st.get(k)!=c.s&&c.s!='T'){ctx.save();ctx.font='bold '+(S*.38)+'px sans-serif';ctx.textAlign='center';ctx.fillStyle=P.st.get(k)=='D'?'#ff8fa3':'#1d5c14';ctx.fillText(P.st.get(k)=='D'?'变黑':'变亮',x,y+S*.62);ctx.restore()}
+    if(P&&P.vil.includes(k)){ctx.lineWidth=5;ctx.strokeStyle='#ffd166';hex(x,y,S*.7,sy);ctx.stroke()}
+    if(!sel&&hints.includes(k)&&!over&&!a){ctx.lineWidth=3;ctx.strokeStyle='#ffd166';ctx.setLineDash([6,5]);hex(x,y,S*.95,sy);ctx.stroke();ctx.setLineDash([])}
     if(marks.includes(k)&&!over){ctx.lineWidth=3;ctx.strokeStyle='#ff4d6d';hex(x,y,S*.8,sy);ctx.stroke()}
     ctx.save();ctx.translate(x,y);ctx.scale(1,sy);ctx.font=(S*.8)+'px serif';ctx.textAlign='center';ctx.textBaseline='middle';
     const ic=s=='T'?'🌲':s=='V'?'🏘️':s=='L'?c.li:s=='D'?c.dk:'';ctx.fillText(ic,0,0);
@@ -92,8 +106,7 @@ function frame(now){ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);lay
   requestAnimationFrame(frame)}
 function hit(e){const r=cv.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top;let bk=null,bd=1e9;
   for(const k of cells.keys()){const[x,y]=px(k);const d=(x-mx)**2+(y-my)**2;if(d<bd){bd=d;bk=k}}return bd<S*S*.85?bk:null}
-cv.addEventListener('pointermove',e=>hoverK=hit(e));
 cv.addEventListener('pointerdown',e=>{hoverK=hit(e)});
-cv.addEventListener('pointerup',e=>{const k=hit(e);if(k&&k==hoverK)tap(k);if(e.pointerType!='mouse')hoverK=null});
+cv.addEventListener('pointerup',e=>{const k=hit(e);if(k&&k==hoverK)tap(k);else if(!k)sel=null;hoverK=null});
 start();requestAnimationFrame(frame);
 </script></body></html>
