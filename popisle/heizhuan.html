@@ -27,7 +27,7 @@ canvas{display:block}
 <p>伊姆想把你的岛全涂黑。你守岛，他抢岛，一人一步。</p>
 <p><b>① 你：</b>点一格，这格和挨着它的格子<b>一起翻面</b>：绿的变黑，黑的变绿。</p>
 <p><b>② 伊姆：</b>你点完，他把<span style="color:#ff6b81">红框👁</span>那格涂黑。红框是他提前亮出的下一步。</p>
-<p><b>③ 建村：</b>一格绿地，四周也全是绿的，就盖成村子🏘️，得 1 分。</p>
+<p><b>③ 建村：</b>一格<b>本来就是绿的</b>，你把它四周也翻成全绿，它就盖成村子🏘️，得 1 分。刚翻绿的格子这一步不算。</p>
 <p><b>④ 岛变大：</b>每盖一个村，海里浮出 2 块新地，但新地是伊姆的（黑的）。岛越大越难守。</p>
 <p><b>⑤ 输：</b>上面的黑条到红线（黑地占 7 成），岛被支配。</p>
 <p style="opacity:.7">黑格永远赶不完，比的是你能盖几个村。</p>
@@ -62,12 +62,12 @@ function setS(k,s,delay){const c=cells.get(k);anim.push({k,from:c.s,to:s,t0:perf
 function sim(k){const st=new Map([...cells].map(([a,c])=>[a,c.s]));
   [k,...nb(k)].forEach(x=>{const v=st.get(x);if(v=='L')st.set(x,'D');else if(v=='D')st.set(x,'L')});
   marks.forEach(m=>{const v=st.get(m);if(v=='L'||v=='V')st.set(m,'D')});
-  const vil=[...st].filter(([a,v])=>v=='L'&&nb(a).every(n=>st.get(n)!='D')).map(([a])=>a);return{st,vil}}
-let sel=null,hints=[];
+  const vil=[...st].filter(([a,v])=>v=='L'&&cells.get(a).s=='L'&&nb(a).every(n=>st.get(n)!='D')).map(([a])=>a);return{st,vil}}
+let sel=null,hints=[],pre=null;
 function calcHints(){hints=[];if(turn>=3)return;let b=0;for(const[k,c]of cells){if(c.s!='L'&&c.s!='D')continue;const n=sim(k).vil.length;if(n>b){b=n;hints=[k]}else if(n==b&&n>0)hints.push(k)}}
 function tap(k){
   if(over||anim.length)return;const c=cells.get(k);if(!c||c.s=='T'||c.s=='V')return;
-  if(sel!==k){sel=k;return}sel=null;
+  if(sel!==k){sel=k;return}sel=null;pre=new Map([...cells].map(([a,c])=>[a,c.s]));
   [k,...nb(k)].forEach((x,i)=>{const s=cells.get(x).s;if(s=='L')setS(x,'D',i?60:0);else if(s=='D')setS(x,'L',i?60:0)});
   setTimeout(()=>{ // 黑潮
     let hitN=0;marks.forEach(m=>{const s=cells.get(m).s;if(s=='L'||s=='V'){setS(m,'D',0);hitN++}});if(hitN)toast('伊姆涂黑了红框那格');
@@ -78,7 +78,7 @@ function tap(k){
   },420);
 }
 function bloom(){const n0=score;
-  const v=[...cells].filter(([k,c])=>c.s=='L'&&nb(k).every(n=>cells.get(n).s!='D')).map(([k])=>k);
+  const v=[...cells].filter(([k,c])=>c.s=='L'&&pre&&pre.get(k)=='L'&&nb(k).every(n=>cells.get(n).s!='D')).map(([k])=>k);
   v.forEach(k=>{setS(k,'V',0);score++;
     for(let g=0;g<2;g++){const e=[];for(const x of cells.keys())for(const[a,b]of D){const[q,r]=x.split(',').map(Number);const y=K(q+a,r+b);if(!cells.has(y))e.push(y)}
       const y=rnd(e);cells.set(y,newCell('D'));anim.push({k:y,from:'N',to:'D',t0:performance.now()+200})}
