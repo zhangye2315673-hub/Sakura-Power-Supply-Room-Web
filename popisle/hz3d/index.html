@@ -26,7 +26,7 @@ button.on{background:#ffd166}
 #toast span{background:#000c;color:#fff;padding:6px 12px;border-radius:10px}
 #load{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font-size:16px;z-index:10;background:#9fd3e6}
 </style>
-<script type="importmap">{"imports":{"three":"./lib/three.module.min.js"}}</script>
+<script type="importmap">{"imports":{"three":"https://registry.npmmirror.com/three/0.170.0/files/build/three.module.min.js"}}</script>
 </head><body>
 <div id="load">正在搬地块…</div>
 <div id="hud"><span class="pill">第 <b id="lv">1</b> 岛</span><span class="pill" id="dark">黑地 0</span><div id="steps"></div>
@@ -46,7 +46,7 @@ button.on{background:#ffd166}
 <div class="ov" id="next"><div id="nt"></div><button id="nb">下一座岛</button></div>
 <script type="module">
 import * as THREE from 'three';
-import {GLTFLoader} from './lib/GLTFLoader.js';
+import {GLTFLoader} from 'https://registry.npmmirror.com/three/0.170.0/files/examples/jsm/loaders/GLTFLoader.js';
 
 // ================= 规则（与 2D v7 相同） =================
 const D=[[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]];
