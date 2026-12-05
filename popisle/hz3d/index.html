@@ -1,0 +1,258 @@
+<!doctype html><html lang="zh"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>黑转 · 清岛 3D v1</title>
+<!-- 3D 版 = 2D v7 的规则，换成 Kenney Hexagon Kit (CC0) https://kenney.nl/assets/hexagon-kit 摆岛
+     three.js r170 (MIT) https://github.com/mrdoob/three.js ；六边形坐标 https://www.redblobgames.com/grids/hexagons/
+     规则参考：Lights Out；HEXAGON by fstein https://fstein.itch.io/hexagon ；预告威胁借鉴 Into the Breach
+     翻转防穿帮：每块是一枚「双面硬币」（上=绿面模型，下=倒挂的黑面模型）。翻时 ①抬起 1.6 ②缩到 75% ③绕「背离点击中心」的切线轴向外翻 180° ④落回+轻弹；邻格错开 60ms，像水波。 -->
+<style>
+html,body{margin:0;height:100%;background:#9fd3e6;color:#1b2333;font-family:system-ui,sans-serif;overflow:hidden;touch-action:none;user-select:none}
+#hud{position:fixed;top:0;left:0;right:0;padding:10px 12px;display:flex;gap:10px;align-items:center;font-size:15px;flex-wrap:wrap;z-index:2}
+#hud .pill{background:#fffd;padding:4px 10px;border-radius:12px}
+#dark{font-weight:bold}
+#steps{display:flex;gap:3px;flex-wrap:wrap;max-width:46vw;background:#fffd;padding:5px 7px;border-radius:12px}
+#steps i{width:9px;height:15px;border-radius:3px;background:#f2a900;display:block}
+#steps i.u{background:#c9d2dc}
+#goal{position:fixed;top:50px;left:0;right:0;text-align:center;font-size:14px;padding:0 10px;z-index:2;pointer-events:none}
+#goal span{background:#fffe;padding:6px 12px;border-radius:10px;display:inline-block}
+#tip{position:fixed;bottom:10px;left:0;right:0;text-align:center;font-size:12px;opacity:.8;padding:0 12px;z-index:2;pointer-events:none}
+.ov{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:#0008;flex-direction:column;gap:12px;font-size:18px;text-align:center;z-index:9;color:#fff}
+.box{background:#fff;color:#1b2333;border-radius:14px;padding:16px 18px;max-width:330px;font-size:15px;line-height:1.55;text-align:left}
+.box h3{margin:0 0 6px}.box p{margin:6px 0}
+button{font-size:16px;padding:8px 18px;border-radius:10px;border:0;background:#ffd166;color:#222}
+button.sm{padding:4px 9px;font-size:13px;background:#fffd}
+button.on{background:#ffd166}
+#toast{position:fixed;top:92px;left:0;right:0;text-align:center;font-size:15px;pointer-events:none;transition:opacity .4s;opacity:0;z-index:3}
+#toast span{background:#000c;color:#fff;padding:6px 12px;border-radius:10px}
+#load{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;font-size:16px;z-index:10;background:#9fd3e6}
+</style>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js"}}</script>
+</head><body>
+<div id="load">正在搬地块…</div>
+<div id="hud"><span class="pill">第 <b id="lv">1</b> 岛</span><span class="pill" id="dark">黑地 0</span><div id="steps"></div>
+<span style="margin-left:auto;display:flex;gap:5px;flex-wrap:wrap"><button class="sm" id="bu">↶ 撤销</button><button class="sm" id="bh">💡 提示</button><button class="sm" id="bs">🐢 慢放</button><button class="sm" id="br">规则</button></span></div>
+<div id="goal"><span id="gt"></span></div>
+<div id="tip">点一格看预览，再点同一格确认 · 拖动转视角</div>
+<div id="toast"></div>
+<div class="ov" id="rules"><div class="box"><h3>🌑 黑转 · 清岛（3D）</h3>
+<p><b>目标：</b>把黑地全部翻回绿色。清光了，岛长大一圈。</p>
+<p><b>怎么翻：</b>点一格，它和挨着它的格子一起翻：黑的变绿。</p>
+<p><b>双面格</b>（紫边，第4座起）：绿的也会被你翻黑。越往后越多。</p>
+<p><b>输：</b>黄色步数用完。</p>
+<p><b>伊姆</b>（第6座起）：头顶有黑塔👁的那格，数字到 0 他就点它，那片变黑。你先点那格可抢先。</p>
+<p>走错就 ↶撤销；卡住点 💡提示。🐢慢放 可以看清翻转。</p>
+<button id="bstart">开始</button></div></div>
+<div class="ov" id="over"><div id="ot"></div><button id="ou">↶ 撤销一步</button><button id="or">再试这座岛</button><button style="background:#ccd" id="o1">从第1座重来</button></div>
+<div class="ov" id="next"><div id="nt"></div><button id="nb">下一座岛</button></div>
+<script type="module">
+import * as THREE from 'three';
+import {GLTFLoader} from './lib/GLTFLoader.js';
+
+// ================= 规则（与 2D v7 相同） =================
+const D=[[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]];
+const LV=[
+ {R:1,k:1,st:0,p:0,f:0,t:'第1座：点那块发黄光的，黑地会翻回绿。'},
+ {R:1,k:2,st:0,p:0,f:0,t:'第2座：一次能清一片。先点一下看预览「黑 −几」。'},
+ {R:2,k:3,st:0,p:0,f:0,t:'岛长大了一圈！放心点，绿的不会被你翻黑。'},
+ {R:2,k:3,st:0,p:0,f:.25,t:'新东西：紫边的是双面格，绿的也会被你翻黑。'},
+ {R:2,k:3,st:0,p:0,f:.4,t:'双面格多了。走错就「↶撤销」。'},
+ {R:2,k:3,st:0,p:4,f:.4,t:'伊姆来了：黑塔👁到0他就点那格。你先点它可抢先。'},
+ {R:2,k:4,st:2,p:4,f:.6,t:'大石山不会翻。'},
+ {R:3,k:4,st:3,p:3,f:.8,t:'又长大一圈，伊姆每3步点一次。'},
+ {R:3,k:5,st:3,p:3,f:1,t:'全岛都是双面了。这才是真正的黑转。'},
+];
+function lvInfo(i){if(i<LV.length)return LV[i];const j=i-LV.length+1;return{f:1,R:j>=4?4:3,k:Math.min(5+j,12),st:3+Math.floor(j/2),p:2,t:'第'+(i+1)+'座：黑地更多，伊姆更忙。'}}
+const GREEN=['grass','grass','grass-forest','grass-forest','grass-hill','building-house','building-cabin','building-village'];
+const DARKM=['stone-rocks','dirt-lumber','stone','stone-rocks'];
+let need=new Set(),hist=[],start0=null,hintK=null;
+let cells,lvl,steps,maxSteps,eye,cd,over=false,sel=null,best=0,solve=[],busy=0,slow=1;
+const mem={};function sget(k){try{return localStorage.getItem(k)}catch(e){return mem[k]}}function sset(k,v){try{localStorage.setItem(k,v)}catch(e){mem[k]=v}}
+best=+(sget('hz3d_best')||0);
+const K=(q,r)=>q+','+r;
+const $=id=>document.getElementById(id);
+function nb(k){const[q,r]=k.split(',').map(Number);return D.map(([a,b])=>K(q+a,r+b)).filter(x=>cells.has(x))}
+function rnd(a){return a[Math.floor(Math.random()*a.length)]}
+function show(id){$(id).style.display='flex'}function hide(id){$(id).style.display='none'}
+function toast(t){const e=$('toast');e.innerHTML='<span>'+t+'</span>';e.style.opacity=1;clearTimeout(toast.h);toast.h=setTimeout(()=>e.style.opacity=0,2000)}
+function newCell(s){return{s,g:rnd(GREEN),d:rnd(DARKM)}}
+function flipList(k){return[k,...nb(k)].filter(x=>cells.get(x).s!='S')}
+function eff(x,who){const c=cells.get(x);if(c.two)return c.s=='L'?'D':'L';return who=='me'?'L':'D'}
+function rawFlip(k){flipList(k).forEach(x=>{cells.get(x).s=eff(x,'imu')})}
+function darkN(){let n=0;for(const c of cells.values())if(c.s=='D')n++;return n}
+function startRun(){hide('over');hide('next');cells=new Map();lvl=0;buildLevel(true)}
+function nextLevel(){lvl++;buildLevel(false)}
+function buildLevel(first){
+  const L=lvInfo(lvl);const fresh=[];
+  for(const c of cells.values())if(c.s!='S')c.s='L';
+  for(let q=-L.R;q<=L.R;q++)for(let r=-L.R;r<=L.R;r++)if(Math.abs(q+r)<=L.R&&!cells.has(K(q,r))){cells.set(K(q,r),newCell('L'));fresh.push(K(q,r))}
+  for(const c of cells.values())if(c.s!='S'&&!c.two&&Math.random()<L.f)c.two=true;
+  if(L.f>=1)for(const c of cells.values())c.two=true;
+  const st=[...cells].filter(([k,c])=>c.s=='S').length;
+  for(let i=st;i<L.st;i++){const c=[...cells].filter(([k,c])=>c.s=='L'&&k!='0,0');if(c.length)rnd(c)[1].s='S'}
+  for(let g=0;g<50;g++){solve=[];const pool=[...cells].filter(([k,c])=>c.s!='S').map(([k])=>k);
+    while(solve.length<L.k){const k=rnd(pool);if(!solve.includes(k))solve.push(k)}
+    solve.forEach(rawFlip);if(darkN()>0)break;for(const c of cells.values())if(c.s!='S')c.s='L'}
+  need=new Set(solve);
+  const slack=lvl<5?3:2;
+  maxSteps=L.p?Math.ceil((L.k+slack)*L.p/(L.p-1)):L.k+slack;steps=maxSteps;
+  over=false;sel=null;eye=null;cd=0;if(L.p)newEye();
+  hist=[];hintK=null;start0=snap();
+  $('gt').textContent=L.t;upd();
+  syncScene(first?null:fresh);fitCam();
+}
+function newEye(){const L=lvInfo(lvl);let c=[...cells].filter(([k,c])=>c.s!='S'&&!need.has(k)).map(([k])=>k);if(!c.length)c=[...cells].filter(([k,c])=>c.s!='S').map(([k])=>k);eye=rnd(c);cd=L.p}
+function animFlip(k,who){need.has(k)?need.delete(k):need.add(k);
+  const[q0,r0]=k.split(',').map(Number);const c0=pos(q0,r0);
+  flipList(k).forEach((x,i)=>{const t=eff(x,who);const c=cells.get(x);if(c.s==t)return;c.s=t;flipTile(x,c0,i?60:0)})}
+function preview(k){const m=new Map();flipList(k).forEach(x=>{const t=eff(x,'me');if(t!=cells.get(x).s)m.set(x,t)});let d=0;for(const[x,s]of m)d+=s=='D'?1:-1;return{m,d}}
+const W8=()=>(560+60*6)*slow;
+function tap(k){
+  if(over||busy)return;const c=cells.get(k);if(!c||c.s=='S')return;
+  if(sel!==k){sel=k;refreshMarks();return}sel=null;
+  hist.push(snap());hintK=null;animFlip(k,'me');steps--;solve=[];
+  let pre=false;if(eye&&k==eye){pre=true;toast('抢先！伊姆这次作废');newEye()}
+  else if(eye){cd--;}
+  refreshMarks();upd();
+  if(darkN()==0){setTimeout(check,W8());return}
+  setTimeout(()=>{
+    if(eye&&cd<=0&&!pre){toast('伊姆点了黑塔那格');animFlip(eye,'imu');newEye();refreshMarks();upd()}
+    setTimeout(check,W8())
+  },W8());
+}
+function snap(){return{c:[...cells].map(([k,c])=>[k,{...c}]),steps,eye,cd,need:[...need]}}
+function restore(o){cells=new Map(o.c.map(([k,c])=>[k,{...c}]));steps=o.steps;eye=o.eye;cd=o.cd;need=new Set(o.need);sel=null;hintK=null;over=false;upd();syncScene(null)}
+function undo(){if(busy||!hist.length||$('next').style.display=='flex')return;hide('over');restore(hist.pop());toast('退回一步')}
+function retry(){hide('over');restore(start0);hist=[]}
+function hint(){if(over||!need.size)return;const a=[...need];hintK=a.includes(eye)?eye:a[0];sel=null;refreshMarks()}
+function check(){
+  if(darkN()==0){$('nt').innerHTML='🌿 第 '+(lvl+1)+' 座岛清光了！<br><span style="font-size:14px">岛要长大一圈</span>';
+    if(lvl+1>best){best=lvl+1;sset('hz3d_best',best)}setTimeout(()=>show('next'),300);return}
+  if(steps<=0){over=true;refreshMarks();
+    $('ot').innerHTML='🌑 步数用完，还剩 '+darkN()+' 格黑地<br><span style="font-size:14px">可以撤销几步，或重试这座岛</span>';
+    setTimeout(()=>show('over'),400)}
+}
+function upd(){$('lv').textContent=lvl+1;$('dark').textContent='黑地 '+darkN();
+  $('steps').innerHTML=Array.from({length:maxSteps},(_,i)=>'<i class="'+(i<steps?'':'u')+'"></i>').join('')}
+
+// ================= 3D =================
+const renderer=new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+const scene=new THREE.Scene();scene.background=new THREE.Color('#9fd3e6');scene.fog=new THREE.Fog('#9fd3e6',18,40);
+const cam=new THREE.PerspectiveCamera(35,1,0.1,100);
+scene.add(new THREE.HemisphereLight('#ffffff','#5a6b7c',1.6));
+const sun=new THREE.DirectionalLight('#fff4e0',2.2);sun.position.set(6,12,4);sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);
+Object.assign(sun.shadow.camera,{left:-8,right:8,top:8,bottom:-8});scene.add(sun);
+const sea=new THREE.Mesh(new THREE.CircleGeometry(60,48),new THREE.MeshLambertMaterial({color:'#4fb3d9'}));sea.rotation.x=-Math.PI/2;sea.position.y=-0.55;sea.receiveShadow=true;scene.add(sea);
+const world=new THREE.Group();scene.add(world);
+function pos(q,r){return new THREE.Vector3(q+r/2,0,r*Math.sqrt(3)/2)}  // Kenney 地块：尖顶朝 z，宽 1
+
+const M={};
+const DARK_TINT=new THREE.Color('#4a2f66');
+function loadAll(){const ld=new GLTFLoader();const names=[...new Set([...GREEN,...DARKM,'stone-mountain','building-wizard-tower','water','water-rocks'])];
+  return Promise.all(names.map(n=>new Promise((ok,no)=>ld.load('./assets/'+n+'.glb',g=>{
+    g.scene.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true}});M[n]=g.scene;ok()},undefined,no))))}
+function clone(n,dark){const s=M[n].clone(true);s.traverse(o=>{if(o.isMesh){o.material=o.material.clone();
+  if(dark){o.material.color=DARK_TINT.clone();o.material.emissive=new THREE.Color('#1a0a2a');}}});return s}
+
+// 每格：pivot(动画) → up(绿面) + down(倒挂黑面)；底座柱子静止
+const baseGeo=new THREE.CylinderGeometry(0.5/Math.cos(Math.PI/6),0.5/Math.cos(Math.PI/6)*0.92,1.2,6);
+const baseMat=new THREE.MeshLambertMaterial({color:'#b98a5a'});
+const ringGeo=(()=>{const R=0.5/Math.cos(Math.PI/6)*0.93,r=R*0.86,s=new THREE.Shape(),h=new THREE.Path();
+  for(let i=0;i<6;i++){const a=Math.PI/6+Math.PI/3*i;(i?s.lineTo:s.moveTo).call(s,R*Math.cos(a),R*Math.sin(a));(i?h.lineTo:h.moveTo).call(h,r*Math.cos(a),r*Math.sin(a))}
+  s.holes.push(h);const g=new THREE.ShapeGeometry(s);g.rotateX(-Math.PI/2);return g})();
+const view=new Map();
+function makeView(k){const[q,r]=k.split(',').map(Number);const c=cells.get(k);const v={k};
+  v.root=new THREE.Group();v.root.position.copy(pos(q,r));world.add(v.root);
+  const base=new THREE.Mesh(baseGeo,baseMat);base.position.y=-0.6-0.21;base.receiveShadow=true;v.root.add(base);
+  v.pivot=new THREE.Group();v.root.add(v.pivot);
+  v.build=()=>{v.pivot.clear();
+    if(c.s=='S'){v.pivot.add(clone('stone-mountain'));v.pivot.position.y=0;v.pivot.rotation.set(0,0,0);v.face='S';return}
+    const up=clone(c.g);v.pivot.add(up);
+    const dn=clone(c.d,true);dn.rotation.x=Math.PI;dn.position.y=0;v.pivot.add(dn);
+    v.face=c.s;v.pivot.quaternion.identity();if(c.s=='D')v.pivot.rotation.x=Math.PI;v.pivot.position.y=0;v.pivot.scale.setScalar(1)};
+  v.build();
+  v.ring=new THREE.Mesh(ringGeo,new THREE.MeshBasicMaterial({color:'#b98cff',transparent:true,opacity:.95,depthWrite:false}));v.ring.position.y=0.215;v.root.add(v.ring);
+  v.mark=new THREE.Mesh(ringGeo,new THREE.MeshBasicMaterial({color:'#fff',transparent:true,depthWrite:false}));v.mark.position.y=0.23;v.mark.scale.setScalar(1.06);v.root.add(v.mark);
+  const pick=new THREE.Mesh(new THREE.CylinderGeometry(0.57,0.57,0.5,6),new THREE.MeshBasicMaterial({visible:false}));pick.position.y=0.1;pick.userData.k=k;v.root.add(pick);v.pick=pick;
+  view.set(k,v);return v}
+// 硬币：绿面在 y 0..0.2(+道具)，黑面倒挂在 -0.2..0；绕 y=0 的水平轴转 180° 后黑面顶也在 0.2，两面顶面齐平；朝下那面的道具藏进底座柱子里
+let water=[];
+function syncScene(fresh){busy=0;
+  for(const[k,v]of view)if(!cells.has(k)){world.remove(v.root);view.delete(k)}
+  for(const k of cells.keys()){let v=view.get(k);if(!v)v=makeView(k);else{const c=cells.get(k);if(v.face!=c.s||v.anim){v.anim=null;v.build()}}}
+  // 海边一圈装饰水块
+  water.forEach(w=>world.remove(w));water=[];let R=0;for(const k of cells.keys()){const[q,r]=k.split(',').map(Number);R=Math.max(R,Math.abs(q),Math.abs(r),Math.abs(q+r))}
+  for(let q=-R-1;q<=R+1;q++)for(let r=-R-1;r<=R+1;r++){const d=Math.max(Math.abs(q),Math.abs(r),Math.abs(q+r));if(d==R+1){const w=clone(Math.random()<.15?'water-rocks':'water');w.position.copy(pos(q,r));w.position.y=-0.42;world.add(w);water.push(w)}}
+  if(fresh)fresh.forEach((k,i)=>{const v=view.get(k);v.rise={t0:performance.now()+i*40*slow}});
+  refreshMarks();
+}
+// ---- 翻转动画（防穿帮）
+const ease=t=>t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2;
+function flipTile(k,center,delay){const v=view.get(k);const c=cells.get(k);
+  const p=v.root.position;let dir=new THREE.Vector3(p.x-center.x,0,p.z-center.z);
+  if(dir.lengthSq()<1e-4)dir.set(0,0,1);dir.normalize();
+  const axis=new THREE.Vector3(dir.z,0,-dir.x);   // 切线轴：向外翻
+  v.anim={t0:performance.now()+delay*slow,dur:560*slow,axis,q0:v.pivot.quaternion.clone(),to:c.s};busy++;
+}
+function stepAnim(now){
+  for(const v of view.values()){
+    if(v.rise){const t=Math.min(1,Math.max(0,(now-v.rise.t0)/(500*slow)));v.root.position.y=-1.6*(1-ease(t));if(t>=1){v.rise=null;v.root.position.y=0}}
+    const a=v.anim;if(!a)continue;let t=(now-a.t0)/a.dur;if(t<0)continue;
+    if(t>=1){v.anim=null;busy--;v.face=a.to;v.pivot.position.y=0;v.pivot.scale.setScalar(1);
+      v.pivot.quaternion.copy(a.q0).premultiply(new THREE.Quaternion().setFromAxisAngle(a.axis,Math.PI));continue}
+    // 0–.3 抬起+缩小；.3–.75 翻转；.75–1 落下（带轻弹）
+    const L=1.6,S=0.75;let y,s,ang;
+    if(t<.3){const u=ease(t/.3);y=L*u;s=1-(1-S)*u;ang=0}
+    else if(t<.75){const u=ease((t-.3)/.45);y=L;s=S;ang=Math.PI*u}
+    else{const u=(t-.75)/.25;y=L*(1-u*u);s=S+(1-S)*u;ang=Math.PI;if(u>.85)y-=Math.sin((u-.85)/.15*Math.PI)*0.05}
+    v.pivot.position.y=y;v.pivot.scale.setScalar(s);
+    v.pivot.quaternion.copy(a.q0).premultiply(new THREE.Quaternion().setFromAxisAngle(a.axis,ang));
+  }
+}
+// ---- 标记：预览/提示/伊姆
+function sprite(text,bg,fg,w=1.1){const cv=document.createElement('canvas');cv.width=256;cv.height=96;const x=cv.getContext('2d');
+  x.fillStyle=bg;x.beginPath();x.roundRect(4,4,248,88,30);x.fill();x.fillStyle=fg;x.font='bold 52px sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(text,128,52);
+  const s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(cv),depthTest:false}));s.scale.set(w,w*96/256,1);s.renderOrder=9;return s}
+let marks=[];const imu=new THREE.Group();scene.add(imu);let imuTower=null,imuLabel=null;
+function refreshMarks(){if(!cells)return;marks.forEach(m=>m.parent&&m.parent.remove(m));marks=[];
+  const P=sel&&!over?preview(sel):null;
+  for(const[k,v]of view){const c=cells.get(k);if(!c)continue;
+    v.ring.visible=!!c.two&&c.s!='S';
+    let col=null;
+    if(P&&P.m.has(k))col=P.m.get(k)=='D'?'#ff5c7a':'#7dff6a';
+    else if(!sel&&((lvl==0&&solve.includes(k))||hintK==k))col='#ffd166';
+    v.mark.visible=!!col;if(col)v.mark.material.color.set(col);v.mark.userData.pulse=col=='#ffd166';
+    if(P&&P.m.has(k)){const s=sprite(P.m.get(k)=='D'?'变黑':'变绿',P.m.get(k)=='D'?'#ff5c7a':'#2f9e44','#fff',0.8);s.position.set(0,1.15,0);v.root.add(s);marks.push(s)}
+  }
+  if(P){const v=view.get(sel);const t='黑 '+(P.d>0?'+':P.d<0?'−':'±')+Math.abs(P.d);const s=sprite(t,'#000c',P.d<0?'#9be38a':P.d>0?'#ff8fa3':'#eee',1.3);s.position.set(0,1.9,0);v.root.add(s);marks.push(s)}
+  // 伊姆：黑塔悬在👁格上方
+  if(!imuTower){imuTower=clone('building-wizard-tower',true);imuTower.scale.setScalar(.55);imu.add(imuTower)}
+  if(imuLabel){imu.remove(imuLabel)}
+  if(eye&&!over&&view.get(eye)){imu.visible=true;imu.position.copy(view.get(eye).root.position);imuLabel=sprite('👁 '+cd,'#2a0a3acc','#fff',0.8);imuLabel.position.y=2.55;imu.add(imuLabel)}else imu.visible=false;
+}
+// ---- 相机 / 拖动转视角
+let yaw=0.5,pitch=0.95,dist=8,tgtDist=8;
+function fitCam(){let R=1;for(const k of cells.keys()){const[q,r]=k.split(',').map(Number);R=Math.max(R,Math.abs(q),Math.abs(r),Math.abs(q+r))}
+  const asp=innerWidth/innerHeight;tgtDist=(3.2+R*2.6)*(asp<1?1.55/Math.max(asp,.45)*.6+0.4:1)}
+function placeCam(){dist+=(tgtDist-dist)*.08;cam.position.set(Math.sin(yaw)*Math.cos(pitch)*dist,Math.sin(pitch)*dist,Math.cos(yaw)*Math.cos(pitch)*dist);cam.lookAt(0,0.3,0)}
+function rs(){renderer.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();if(cells)fitCam()}
+addEventListener('resize',rs);rs();
+const ray=new THREE.Raycaster();let down=null,moved=0;
+function pick(e){const m=new THREE.Vector2(e.clientX/innerWidth*2-1,-(e.clientY/innerHeight)*2+1);ray.setFromCamera(m,cam);
+  const h=ray.intersectObjects([...view.values()].map(v=>v.pick),false);return h.length?h[0].object.userData.k:null}
+renderer.domElement.addEventListener('pointerdown',e=>{down={x:e.clientX,y:e.clientY,yaw,pitch};moved=0});
+addEventListener('pointermove',e=>{if(!down)return;const dx=e.clientX-down.x,dy=e.clientY-down.y;moved=Math.max(moved,Math.abs(dx)+Math.abs(dy));
+  if(moved>8){yaw=down.yaw-dx*.008;pitch=Math.min(1.35,Math.max(.45,down.pitch+dy*.005))}});
+addEventListener('pointerup',e=>{if(!down)return;const wasDrag=moved>8;down=null;if(wasDrag)return;
+  if(e.target!==renderer.domElement)return;const k=pick(e);if(k)tap(k);else{sel=null;refreshMarks()}});
+function loop(now){stepAnim(now);placeCam();
+  for(const v of view.values())if(v.mark.visible){v.mark.material.opacity=v.mark.userData.pulse?.55+.45*Math.sin(now/180):.95}
+  if(imu.visible&&imuTower)imuTower.position.y=1.0+Math.sin(now/400)*.08;
+  renderer.render(scene,cam);requestAnimationFrame(loop)}
+// ---- 按钮
+$('bu').onclick=undo;$('bh').onclick=hint;$('br').onclick=()=>show('rules');$('bstart').onclick=()=>hide('rules');
+$('bs').onclick=()=>{slow=slow==1?3:1;$('bs').classList.toggle('on',slow>1);toast(slow>1?'慢放 ×3：看翻转会不会碰到旁边':'正常速度')};
+$('ou').onclick=undo;$('or').onclick=retry;$('o1').onclick=startRun;$('nb').onclick=()=>{hide('next');nextLevel()};
+loadAll().then(()=>{hide('load');startRun();show('rules');requestAnimationFrame(loop)}).catch(e=>{$('load').textContent='地块加载失败：'+e})
+</script></body></html>
