@@ -254,5 +254,11 @@ function loop(now){stepAnim(now);placeCam();
 $('bu').onclick=undo;$('bh').onclick=hint;$('br').onclick=()=>show('rules');$('bstart').onclick=()=>hide('rules');
 $('bs').onclick=()=>{slow=slow==1?3:1;$('bs').classList.toggle('on',slow>1);toast(slow>1?'慢放 ×3：看翻转会不会碰到旁边':'正常速度')};
 $('ou').onclick=undo;$('or').onclick=retry;$('o1').onclick=startRun;$('nb').onclick=()=>{hide('next');nextLevel()};
-loadAll().then(()=>{hide('load');startRun();show('rules');requestAnimationFrame(loop)}).catch(e=>{$('load').textContent='地块加载失败：'+e})
+const Q=new URLSearchParams(location.search);
+loadAll().then(()=>{hide('load');startRun();
+  if(Q.get('lv')){cells=new Map();lvl=+Q.get('lv');buildLevel(true)}
+  if(!Q.get('demo'))show('rules');
+  if(Q.get('demo')=='preview'){sel=[...need][0];refreshMarks()}
+  if(Q.get('demo')=='flip'){slow=+(Q.get('slow')||12);const k=[...need][0];tap(k);tap(k)}
+  requestAnimationFrame(loop)}).catch(e=>{$('load').textContent='地块加载失败：'+e})
 </script></body></html>
