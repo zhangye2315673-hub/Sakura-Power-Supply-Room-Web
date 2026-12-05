@@ -223,18 +223,18 @@ function refreshMarks(){if(!cells)return;marks.forEach(m=>m.parent&&m.parent.rem
     if(P&&P.m.has(k))col=P.m.get(k)=='D'?'#ff5c7a':'#7dff6a';
     else if(!sel&&((lvl==0&&solve.includes(k))||hintK==k))col='#ffd166';
     v.mark.visible=!!col;if(col)v.mark.material.color.set(col);v.mark.userData.pulse=col=='#ffd166';
-    if(P&&P.m.has(k)){const s=sprite(P.m.get(k)=='D'?'变黑':'变绿',P.m.get(k)=='D'?'#ff5c7a':'#2f9e44','#fff',0.8);s.position.set(0,1.15,0);v.root.add(s);marks.push(s)}
+    if(P&&P.m.has(k)){const s=sprite(P.m.get(k)=='D'?'变黑':'变绿',P.m.get(k)=='D'?'#ff5c7a':'#2f9e44','#fff',0.5);s.position.set(0,0.95,0);v.root.add(s);marks.push(s)}
   }
-  if(P){const v=view.get(sel);const t='黑 '+(P.d>0?'+':P.d<0?'−':'±')+Math.abs(P.d);const s=sprite(t,'#000c',P.d<0?'#9be38a':P.d>0?'#ff8fa3':'#eee',1.3);s.position.set(0,1.9,0);v.root.add(s);marks.push(s)}
+  if(P){const v=view.get(sel);const t='黑 '+(P.d>0?'+':P.d<0?'−':'±')+Math.abs(P.d);const s=sprite(t,'#000c',P.d<0?'#9be38a':P.d>0?'#ff8fa3':'#eee',0.85);s.position.set(0,1.7,0);v.root.add(s);marks.push(s)}
   // 伊姆：黑塔悬在👁格上方
   if(!imuTower){imuTower=clone('building-wizard-tower',true);imuTower.scale.setScalar(.55);imu.add(imuTower)}
   if(imuLabel){imu.remove(imuLabel)}
   if(eye&&!over&&view.get(eye)){imu.visible=true;imu.position.copy(view.get(eye).root.position);imuLabel=sprite('👁 '+cd,'#2a0a3acc','#fff',0.8);imuLabel.position.y=2.55;imu.add(imuLabel)}else imu.visible=false;
 }
 // ---- 相机 / 拖动转视角
-let yaw=0.5,pitch=0.95,dist=8,tgtDist=8;
+let yaw=0.5,pitch=0.95,dist=14,tgtDist=14;
 function fitCam(){let R=1;for(const k of cells.keys()){const[q,r]=k.split(',').map(Number);R=Math.max(R,Math.abs(q),Math.abs(r),Math.abs(q+r))}
-  const asp=innerWidth/innerHeight;tgtDist=(3.2+R*2.6)*(asp<1?1.55/Math.max(asp,.45)*.6+0.4:1)}
+  const asp=innerWidth/innerHeight;tgtDist=(4.5+R*3.6)*(asp<1?1.55/Math.max(asp,.45)*.6+0.4:1)}
 function placeCam(){dist+=(tgtDist-dist)*.08;cam.position.set(Math.sin(yaw)*Math.cos(pitch)*dist,Math.sin(pitch)*dist,Math.cos(yaw)*Math.cos(pitch)*dist);cam.lookAt(0,0.3,0)}
 function rs(){renderer.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();if(cells)fitCam()}
 addEventListener('resize',rs);rs();
