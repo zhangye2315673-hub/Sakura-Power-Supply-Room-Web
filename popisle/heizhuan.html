@@ -1,6 +1,6 @@
 <!doctype html><html lang="zh"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
-<title>黑转 · 清岛</title>
+<title>黑转 · 清岛 v7</title>
 <!-- 参考：Lights Out 翻邻居规则（经典关灯）；HEXAGON by fstein https://fstein.itch.io/hexagon ；
      预告式威胁借鉴 Into the Breach；六边形坐标 https://www.redblobgames.com/grids/hexagons/
      v7：翻面规则递进——前几座只会黑→绿（单面格），之后出现双面格◐（绿也会被你翻黑），比例逐座升到全岛双面；伊姆=反着来（他点的格：单面变黑、双面互换）。v6：加撤销/提示/失败重试本岛，难度曲线放缓。v5：目标=把黑地清光→岛长大一圈；输=步数用完；伊姆和你用同一条规则（倒数到0点他标的格）。 -->
@@ -29,7 +29,7 @@ button.sm{padding:3px 9px;font-size:13px}
 <canvas id="c"></canvas>
 <div id="tip">点一格看预览，再点同一格确认</div>
 <div id="toast"></div>
-<div class="ov" id="rules" style="display:flex"><div class="box"><h3>🌑 黑转 · 清岛</h3>
+<div class="ov" id="rules" style="display:flex"><div class="box"><h3>🌑 黑转 · 清岛 v7</h3>
 <p><b>目标：</b>把岛上的黑地🥀全部翻回绿色。清光了，岛就长大一圈，进下一座。</p>
 <p><b>怎么翻：</b>点一格，它和挨着它的格子一起翻：黑的变绿。</p><p><b>双面格◐</b>（第4座起）：绿的也会被你翻黑。越往后双面格越多，最后全岛都是。</p>
 <p><b>输：</b>上面的黄色步数用完，黑地还没清光。</p>
