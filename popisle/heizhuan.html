@@ -3,7 +3,7 @@
 <title>黑转 · 清岛</title>
 <!-- 参考：Lights Out 翻邻居规则（经典关灯）；HEXAGON by fstein https://fstein.itch.io/hexagon ；
      预告式威胁借鉴 Into the Breach；六边形坐标 https://www.redblobgames.com/grids/hexagons/
-     v5：目标=把黑地清光→岛长大一圈；输=步数用完；伊姆和你用同一条规则（倒数到0点他标的格）。 -->
+     v6：加撤销/提示/失败重试本岛，难度曲线放缓。v5：目标=把黑地清光→岛长大一圈；输=步数用完；伊姆和你用同一条规则（倒数到0点他标的格）。 -->
 <style>
 html,body{margin:0;height:100%;background:#0f1622;color:#eef;font-family:system-ui,sans-serif;overflow:hidden;touch-action:manipulation;user-select:none}
 #hud{position:fixed;top:0;left:0;right:0;padding:10px 14px;display:flex;gap:12px;align-items:center;font-size:15px;flex-wrap:wrap}
@@ -19,11 +19,12 @@ html,body{margin:0;height:100%;background:#0f1622;color:#eef;font-family:system-
 .box h3{margin:0 0 6px}.box p{margin:6px 0}
 button{font-size:16px;padding:8px 18px;border-radius:10px;border:0;background:#ffd166;color:#222}
 canvas{display:block}
+button.sm{padding:3px 9px;font-size:13px}
 #toast{position:fixed;top:84px;left:0;right:0;text-align:center;font-size:15px;pointer-events:none;transition:opacity .4s;opacity:0}
 #toast span{background:#000c;padding:6px 12px;border-radius:10px}
 </style></head><body>
 <div id="hud"><span>第 <b id="lv">1</b> 岛</span><span id="dark">🥀 0</span><span style="font-size:12px">步数</span><div id="steps"></div>
-<button style="padding:2px 8px;font-size:13px;margin-left:auto" onclick="show('rules')">规则</button></div>
+<span style="margin-left:auto;display:flex;gap:6px"><button class="sm" onclick="undo()">↶ 撤销</button><button class="sm" onclick="hint()">💡 提示</button><button class="sm" onclick="show('rules')">规则</button></span></div>
 <div id="goal"><span id="gt"></span></div>
 <canvas id="c"></canvas>
 <div id="tip">点一格看预览，再点同一格确认</div>
@@ -32,10 +33,10 @@ canvas{display:block}
 <p><b>目标：</b>把岛上的黑地🥀全部翻回绿色。清光了，岛就长大一圈，进下一座。</p>
 <p><b>怎么翻：</b>点一格，它和挨着它的格子<b>一起翻面</b>：黑→绿，绿→黑。</p>
 <p><b>输：</b>上面的黄色步数用完，黑地还没清光。</p>
-<p><b>伊姆</b>（第3座岛开始）：他和你用同一条规则。红框👁那格的数字倒数到 0，他就点那格。你<b>先点那格</b>就能抢先，他这次作废。</p>
-<p style="opacity:.7">前面几座岛会一步步教你。</p>
+<p><b>伊姆</b>（第6座岛开始）：他和你用同一条规则。红框👁那格的数字倒数到 0，他就点那格。你<b>先点那格</b>就能抢先，他这次作废。</p>
+<p><b>走错了？</b>点「↶撤销」退回一步，步数也还你。卡住了点「💡提示」。没清完也只是重试这座岛。</p>
 <button onclick="hide('rules')">开始</button></div></div>
-<div class="ov" id="over"><div id="ot"></div><button onclick="startRun()">再来一局</button></div>
+<div class="ov" id="over"><div id="ot"></div><button onclick="undo()">↶ 撤销一步</button><button onclick="retry()">再试这座岛</button><button style="background:#556" onclick="startRun()">从第1座重来</button></div>
 <div class="ov" id="next"><div id="nt"></div><button onclick="hide('next');nextLevel()">下一座岛</button></div>
 <script>
 const D=[[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]];
@@ -43,14 +44,17 @@ const LIGHT=['🌿','🌳','🌾','🏠','🌼'],DARK=['🥀','🗼','🕸️','
 // 关卡表：半径R、打乱次数k、石头数、伊姆每几步点一次(0=不出场)、教学一句话
 const LV=[
  {R:1,k:1,st:0,p:0,t:'第1座：点那个虚线格。它和身边的格子会一起翻面。'},
- {R:1,k:2,st:0,p:0,t:'第2座：小心，绿的也会被翻黑。先看预览上的「黑 −几」。'},
- {R:1,k:2,st:0,p:3,t:'第3座：伊姆来了。👁数字到0他就点那格；你先点它可抢先。'},
- {R:2,k:3,st:0,p:3,t:'岛长大了一圈！黑地变多，步数也多了。'},
- {R:2,k:3,st:2,p:3,t:'🪨石头不会翻，翻面会被它挡住。'},
- {R:2,k:4,st:2,p:2,t:'伊姆变快了：每2步点一次。'},
- {R:3,k:5,st:3,p:2,t:'又长大一圈。快清完的时候最要动脑。'},
+ {R:1,k:2,st:0,p:0,t:'第2座：绿的也会被翻黑。先点一下看预览上的「黑 −几」。'},
+ {R:1,k:2,st:0,p:0,t:'走错了就点「↶撤销」，不扣步数。'},
+ {R:2,k:2,st:0,p:0,t:'岛长大了一圈！卡住了点「💡提示」。'},
+ {R:2,k:3,st:0,p:0,t:'小技巧：同一格点两次=没点。'},
+ {R:2,k:3,st:0,p:4,t:'伊姆来了：👁数字到0他就点那格。你先点它可抢先。'},
+ {R:2,k:3,st:2,p:4,t:'🪨石头不会翻，翻面会被它挡住。'},
+ {R:2,k:4,st:2,p:3,t:'伊姆变快了：每3步点一次。'},
+ {R:3,k:4,st:3,p:3,t:'又长大一圈。快清完的时候最要动脑。'},
 ];
 function lvInfo(i){if(i<LV.length)return LV[i];const j=i-LV.length+1;return{R:j>=4?4:3,k:Math.min(5+j,12),st:3+Math.floor(j/2),p:2,t:'第'+(i+1)+'座：黑地更多，伊姆更忙。'}}
+let need=new Set(),hist=[],start0=null,hintK=null;
 let cells,lvl,steps,maxSteps,eye,cd,anim=[],over=false,sel=null,hoverK=null,best=0,solve=[];
 const mem={};function sget(k){try{return localStorage.getItem(k)}catch(e){return mem[k]}}function sset(k,v){try{localStorage.setItem(k,v)}catch(e){mem[k]=v}}
 best=+(sget('hz5_best')||0);
@@ -75,19 +79,21 @@ function buildLevel(first){
   for(let g=0;g<50;g++){solve=[];const pool=[...cells].filter(([k,c])=>c.s!='S').map(([k])=>k);
     while(solve.length<L.k){const k=rnd(pool);if(!solve.includes(k))solve.push(k)}
     solve.forEach(rawFlip);if(darkN()>0)break;solve.forEach(rawFlip)}
-  const slack=lvl<2?1:2;
+  need=new Set(solve);
+  const slack=lvl<5?3:2;
   maxSteps=L.p?Math.ceil((L.k+slack)*L.p/(L.p-1)):L.k+slack;steps=maxSteps;
   over=false;sel=null;eye=null;cd=0;if(L.p)newEye();
+  hist=[];hintK=null;start0=snap();
   document.getElementById('gt').textContent=L.t;upd();
 }
 function newEye(){const L=lvInfo(lvl);const c=[...cells].filter(([k,c])=>c.s!='S').map(([k])=>k);eye=rnd(c);cd=L.p}
 function setS(x,s,delay){const c=cells.get(x);if(c.s==s)return;anim.push({k:x,from:c.s,to:s,t0:performance.now()+delay});c.s=s}
-function animFlip(k){flipList(k).forEach((x,i)=>setS(x,cells.get(x).s=='L'?'D':'L',i?70:0))}
+function animFlip(k){need.has(k)?need.delete(k):need.add(k);flipList(k).forEach((x,i)=>setS(x,cells.get(x).s=='L'?'D':'L',i?70:0))}
 function preview(k){const m=new Map();flipList(k).forEach(x=>m.set(x,cells.get(x).s=='L'?'D':'L'));let d=0;for(const[x,s]of m)d+=s=='D'?1:-1;return{m,d}}
 function tap(k){
   if(over||anim.length)return;const c=cells.get(k);if(!c||c.s=='S')return;
   if(sel!==k){sel=k;return}sel=null;
-  animFlip(k);steps--;solve=[];
+  hist.push(snap());hintK=null;animFlip(k);steps--;solve=[];
   let pre=false;if(eye&&k==eye){pre=true;toast('抢先！伊姆这次作废');newEye()}
   else if(eye){cd--;}
   if(darkN()==0){setTimeout(()=>{upd();check()},420);upd();return}
@@ -96,12 +102,17 @@ function tap(k){
     setTimeout(()=>{upd();check()},420)
   },420);upd();
 }
+function snap(){return{c:[...cells].map(([k,c])=>[k,{...c}]),steps,eye,cd,need:[...need]}}
+function restore(o){cells=new Map(o.c.map(([k,c])=>[k,{...c}]));steps=o.steps;eye=o.eye;cd=o.cd;need=new Set(o.need);anim=[];sel=null;hintK=null;over=false;upd()}
+function undo(){if(anim.length||!hist.length||document.getElementById('next').style.display=='flex')return;hide('over');restore(hist.pop());toast('退回一步')}
+function retry(){hide('over');restore(start0);hist=[]}
+function hint(){if(over||!need.size)return;const a=[...need];hintK=a.includes(eye)?eye:a[0];sel=null}
 function check(){
   if(darkN()==0){const L=lvInfo(lvl);
     document.getElementById('nt').innerHTML='🌿 第 '+(lvl+1)+' 座岛清光了！<br><span style="font-size:14px">岛要长大一圈</span>';
     if(lvl+1>best){best=lvl+1;sset('hz5_best',best)}setTimeout(()=>show('next'),400);return}
   if(steps<=0){over=true;
-    document.getElementById('ot').innerHTML='🌑 步数用完，还剩 '+darkN()+' 格黑地<br>清了 '+lvl+' 座岛 · 岛 '+cells.size+' 格<br>最高 '+best+' 座';
+    document.getElementById('ot').innerHTML='🌑 步数用完，还剩 '+darkN()+' 格黑地<br><span style="font-size:14px">可以撤销几步，或重试这座岛</span>';
     setTimeout(()=>show('over'),500)}
 }
 function upd(){document.getElementById('lv').textContent=lvl+1;document.getElementById('dark').textContent='🥀 '+darkN();
@@ -127,7 +138,7 @@ function frame(now){ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);if(
     if(P&&P.m.has(k)){ctx.lineWidth=3;ctx.strokeStyle='#fff';hex(x,y,S*.95,sy);ctx.stroke();
       ctx.save();ctx.font='bold '+(S*.36)+'px sans-serif';ctx.textAlign='center';ctx.fillStyle=P.m.get(k)=='D'?'#ff8fa3':'#1d5c14';
       ctx.fillText(P.m.get(k)=='D'?'变黑':'变绿',x,y+S*.66);ctx.restore()}
-    if(lvl==0&&!sel&&solve.includes(k)&&!a){ctx.lineWidth=3;ctx.strokeStyle='#ffd166';ctx.setLineDash([6,5]);hex(x,y,S*.95,sy);ctx.stroke();ctx.setLineDash([])}
+    if(!sel&&!a&&((lvl==0&&solve.includes(k))||hintK==k)){ctx.lineWidth=3;ctx.strokeStyle='#ffd166';ctx.setLineDash([6,5]);hex(x,y,S*.95,sy);ctx.stroke();ctx.setLineDash([])}
     if(eye==k&&!over){ctx.lineWidth=4;ctx.strokeStyle='#ff4d6d';hex(x,y,S*.8,sy);ctx.stroke()}
     ctx.save();ctx.translate(x,y);ctx.scale(1,sy);ctx.font=(S*.75)+'px serif';ctx.textAlign='center';ctx.textBaseline='middle';
     ctx.fillText(s=='S'?'🪨':s=='L'?c.li:s=='D'?c.dk:'',0,0);
