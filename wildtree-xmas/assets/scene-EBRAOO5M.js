@@ -5978,7 +5978,7 @@ void main(){
   if (alpha < .003) discard;
   // (further back, darker: toward a shade of the paper, by uFar)
   o = vec4(mix(uColor, uFarColor, uFar * vFar), alpha);
-}`;function $E(i){return()=>{i=i+1831565813|0;let e=Math.imul(i^i>>>15,1|i);return e=e+Math.imul(e^e>>>7,61|e)^e,((e^e>>>14)>>>0)/4294967296}}var iu=class{constructor(e,t){this.renderer=e,this.drift=new C,this.time=0,this.last=null,this.begun=0,this.was=!1;let n=s=>({value:s});this.uniforms={uCamera:n(new C),uDrift:n(this.drift),uBuffer:n(new ee(1,1)),uTime:n(0),uReach:n(25),uTop:n(F0),uSize:n(4),uSizeVary:n(.5),uFlutter:n(.3),uNear:n(1),uMinPx:n(U0),uBegun:n(1+wf),uCount:n(1),uOpacity:n(1),uRagged:n(.5),uColor:n(new C(1,1,1)),uFar:n(0),uFarColor:n(new C),uDepth:t.uDepth,uPicture:t.uPicture,uNearFar:t.uNearFar},this.geometry=new Kn,this.geometry.setAttribute("position",new ot(new Float32Array([-1,-1,0,1,-1,0,1,1,0,-1,1,0]),3)),this.geometry.setIndex([0,1,2,0,2,3]),this.geometry.instanceCount=0,this.capacity=0,this.flakes=new we(this.geometry,new Ye({glslVersion:$e,vertexShader:XE,fragmentShader:YE,uniforms:this.uniforms,transparent:!0,depthTest:!1,depthWrite:!1,blending:Rn,blendEquation:Vt,blendSrc:Xs,blendDst:Pi,blendSrcAlpha:Bn,blendDstAlpha:Gt})),this.flakes.frustumCulled=!1}materials(){return[this.flakes.material]}falling(e){return e.snowfallAmount>0&&e.snowfallOpacity>0}draw(e,t,n,s,r){let a=O0||this.last===null?0:Math.min((n-this.last)/1e3,.1);this.last=n,this.time+=a;let o=e.snowfallGust>0?up(n/1e3):.3,l=e.snowfallGust,c=e.snowfallWind*(1+l*(nu.low-1+(nu.high-nu.low)*o)),u=at.degToRad(e.snowfallWindDir+l*nu.turn*Math.sin(n/1e3*.37)*(.5+o));this.drift.x+=Math.cos(u)*c*a,this.drift.z+=Math.sin(u)*c*a,this.drift.y+=e.snowfallSpeed*a,(this.time>1e4||Math.max(Math.abs(this.drift.x),this.drift.y,Math.abs(this.drift.z))>1e4)&&(this.time=0,this.drift.set(0,0,0));let d=this.falling(e);d&&!this.was&&(this.begun=0),this.was=d,this.begun=O0?1:Math.min(this.begun+a/WE,1);let h=e.snowfallReach,p=d?this.flakeCount(Math.round(e.snowfallAmount**2*GE*(2*h)**2*F0)):0;if(p<=0)return;let g=this.uniforms;g.uCount.value=p,g.uBegun.value=(1-(1-this.begun)**2)*(1+wf),this.colour!==e.snowfallColor&&(this.colour=e.snowfallColor,g.uColor.value.set(...[1,3,5].map(v=>parseInt(e.snowfallColor.slice(v,v+2),16)/255))),g.uCamera.value.copy(t.position),g.uBuffer.value.copy(s),g.uTime.value=this.time,g.uReach.value=h,g.uSize.value=e.snowfallSize,g.uSizeVary.value=e.snowfallSizeVary,g.uFlutter.value=e.snowfallFlutter,g.uNear.value=e.snowfallNear,g.uMinPx.value=U0*r,g.uOpacity.value=e.snowfallOpacity,g.uRagged.value=e.snowfallRagged,g.uFar.value=e.snowfallFar,this.paper!==e.paperColor&&(this.paper=e.paperColor,g.uFarColor.value.set(...[1,3,5].map(v=>parseInt(e.paperColor.slice(v,v+2),16)/255*qE))),this.renderer.render(this.flakes,t)}flakeCount(e){if(e=Math.min(e,N0),e<=0)return 0;if(e>this.capacity){this.capacity=Math.min(N0,Math.ceil(e*1.25/1024)*1024);let t=new Float32Array(this.capacity*4),n=$E(7);for(let s=0;s<t.length;s++)t[s]=n();this.geometry.dispose(),this.geometry.setAttribute("seed",new Yt(t,4))}return this.geometry.instanceCount=e}};var j0=new Set(["baubleOn","baubleSize","baublePigment","baubleHighlight","baubleShake","baubleSwing","baubleSettle","baubleString","baubleColor1","baubleColor2","baubleColor3","baubleColor4","baubleGlow"]),bf=700,k0=40,H0=.18,jE=.16,Ef=[.1,.7],ZE=1.6,KE=11,JE=3,z0=-.25,QE=.4,V0=8,e1=1,G0=9.81,t1=1/240,W0=2.5,q0=3,su=-.2,n1=.002,is={swing:.3,hard:2.5,back:.03,ease:.05,calm:2,jump:.6,spread:1,stagger:.3},X0=["baubleColor1","baubleColor2","baubleColor3","baubleColor4"],i1=i=>[1,3,5].map(e=>-Math.log(Math.max(parseInt(i.slice(e,e+2),16)/255,.01))),s1=`
+}`;function $E(i){return()=>{i=i+1831565813|0;let e=Math.imul(i^i>>>15,1|i);return e=e+Math.imul(e^e>>>7,61|e)^e,((e^e>>>14)>>>0)/4294967296}}var iu=class{constructor(e,t){this.renderer=e,this.drift=new C,this.time=0,this.last=null,this.begun=0,this.was=!1;let n=s=>({value:s});this.uniforms={uCamera:n(new C),uDrift:n(this.drift),uBuffer:n(new ee(1,1)),uTime:n(0),uReach:n(25),uTop:n(F0),uSize:n(4),uSizeVary:n(.5),uFlutter:n(.3),uNear:n(1),uMinPx:n(U0),uBegun:n(1+wf),uCount:n(1),uOpacity:n(1),uRagged:n(.5),uColor:n(new C(1,1,1)),uFar:n(0),uFarColor:n(new C),uDepth:t.uDepth,uPicture:t.uPicture,uNearFar:t.uNearFar},this.geometry=new Kn,this.geometry.setAttribute("position",new ot(new Float32Array([-1,-1,0,1,-1,0,1,1,0,-1,1,0]),3)),this.geometry.setIndex([0,1,2,0,2,3]),this.geometry.instanceCount=0,this.capacity=0,this.flakes=new we(this.geometry,new Ye({glslVersion:$e,vertexShader:XE,fragmentShader:YE,uniforms:this.uniforms,transparent:!0,depthTest:!1,depthWrite:!1,blending:Rn,blendEquation:Vt,blendSrc:Xs,blendDst:Pi,blendSrcAlpha:Bn,blendDstAlpha:Gt})),this.flakes.frustumCulled=!1}materials(){return[this.flakes.material]}falling(e){return e.snowfallAmount>0&&e.snowfallOpacity>0}draw(e,t,n,s,r){let a=O0||this.last===null?0:Math.min((n-this.last)/1e3,.1);this.last=n,this.time+=a;let o=e.snowfallGust>0?up(n/1e3):.3,l=e.snowfallGust,c=e.snowfallWind*(1+l*(nu.low-1+(nu.high-nu.low)*o)),u=at.degToRad(e.snowfallWindDir+l*nu.turn*Math.sin(n/1e3*.37)*(.5+o));this.drift.x+=Math.cos(u)*c*a,this.drift.z+=Math.sin(u)*c*a,this.drift.y+=e.snowfallSpeed*a,(this.time>1e4||Math.max(Math.abs(this.drift.x),this.drift.y,Math.abs(this.drift.z))>1e4)&&(this.time=0,this.drift.set(0,0,0));let d=this.falling(e);d&&!this.was&&(this.begun=0),this.was=d,this.begun=O0?1:Math.min(this.begun+a/WE,1);let h=e.snowfallReach,p=d?this.flakeCount(Math.round(e.snowfallAmount**2*GE*(2*h)**2*F0)):0;if(p<=0)return;let g=this.uniforms;g.uCount.value=p,g.uBegun.value=(1-(1-this.begun)**2)*(1+wf),this.colour!==e.snowfallColor&&(this.colour=e.snowfallColor,g.uColor.value.set(...[1,3,5].map(v=>parseInt(e.snowfallColor.slice(v,v+2),16)/255))),g.uCamera.value.copy(t.position),g.uBuffer.value.copy(s),g.uTime.value=this.time,g.uReach.value=h,g.uSize.value=e.snowfallSize,g.uSizeVary.value=e.snowfallSizeVary,g.uFlutter.value=e.snowfallFlutter,g.uNear.value=e.snowfallNear,g.uMinPx.value=U0*r,g.uOpacity.value=e.snowfallOpacity,g.uRagged.value=e.snowfallRagged,g.uFar.value=e.snowfallFar,this.paper!==e.paperColor&&(this.paper=e.paperColor,g.uFarColor.value.set(...[1,3,5].map(v=>parseInt(e.paperColor.slice(v,v+2),16)/255*qE))),this.renderer.render(this.flakes,t)}flakeCount(e){if(e=Math.min(e,N0),e<=0)return 0;if(e>this.capacity){this.capacity=Math.min(N0,Math.ceil(e*1.25/1024)*1024);let t=new Float32Array(this.capacity*4),n=$E(7);for(let s=0;s<t.length;s++)t[s]=n();this.geometry.dispose(),this.geometry.setAttribute("seed",new Yt(t,4))}return this.geometry.instanceCount=e}};var j0=new Set(["baubleOn","baubleSize","baublePigment","baubleHighlight","baubleShake","baubleSwing","baubleSettle","baubleString","baubleColor1","baubleColor2","baubleColor3","baubleColor4","baubleGlow"]),bf=700,k0=40,H0=.18,jE=.16,Ef=[.1,.7],ZE=1.6,KE=11,JE=3,z0=-.25,QE=.4,V0=8,e1=1,G0=9.81,t1=1/240,W0=2.5,q0=3,su=-.2,n1=.002,is={swing:.45,hard:4.5,back:.03,ease:.05,calm:2,jump:.6,spread:1,stagger:.3},X0=["baubleColor1","baubleColor2","baubleColor3","baubleColor4"],i1=i=>[1,3,5].map(e=>-Math.log(Math.max(parseInt(i.slice(e,e+2),16)/255,.01))),s1=`
 precision highp float;
 uniform mat4 viewMatrix, projectionMatrix;
 uniform vec2 uBuf;
@@ -6062,79 +6062,126 @@ float sdTrap(vec2 p, float r1, float r2, float he){
   float s = (cb.x<0.0 && ca.y<0.0) ? -1.0 : 1.0;
   return s*sqrt( min(dot(ca,ca),dot(cb,cb)) );
 }
-// (the ornament's outline: <0 inside, in units of its radius; m = where its second colour goes)
-float shape(vec2 p, int k, out float m){
+// (the ornament's outline: <0 inside, in units of its radius; m = where its second colour goes; v = its variant)
+vec2 rot(vec2 p, float a){float c=cos(a),s=sin(a);return mat2(c,s,-s,c)*p;}
+float shape(vec2 p, int k, int v, out float m){
   m = 0.;
-  if (k == 0 || k == 1){
+  if (k == 0){
     float d = length(p) - .9;
     float cap = sdBox(p - vec2(0., .93), vec2(.2, .1)) - .03;
-    m = cap < 0. ? 1. : 0.;
+    if (v == 1) m = abs(p.y + .05) < .2 ? 1. : 0.;
+    if (v == 2) m = length(fract(p * 2.6 + .5) - .5) < .2 ? 1. : 0.;
+    if (v == 3) m = abs(p.y - .25 * sin(p.x * 9.)) < .14 ? 1. : 0.;
+    if (v == 4) m = step(.5, fract(p.x * 1.8 + .25));
+    if (cap < 0.) m = 2.;
+    return min(d, cap);
+  }
+  if (k == 1){
+    float d = v == 1 ? sdEll(p - vec2(0., -.05), vec2(.62, .9)) : v == 2 ? min(length(p - vec2(0., -.25)) - .62, sdTrap(p - vec2(0., .3), .5, .08, .42)) : length(p) - .9;
+    float cap = sdBox(p - vec2(0., v == 2 ? .82 : .93), vec2(.16, .1)) - .03;
+    m = cap < 0. ? 2. : 0.;
     return min(d, cap);
   }
   if (k == 2){
     float d = min(sdTrap(p - vec2(0., -.2), .82, .42, .5), length(p - vec2(0., .3)) - .45);
     d = min(d, sdBox(p - vec2(0., -.72), vec2(.88, .08)) - .05);
     d = min(d, length(p - vec2(0., .85)) - .13);
+    if (v == 1) m = abs(p.y + .42) < .1 ? 2. : 0.;
     float cl = length(p - vec2(0., -.9)) - .16;
-    m = cl < 0. ? 1. : 0.;
+    if (cl < 0.) m = 2.;
+    if (v == 2){ float bw = min(length(p - vec2(-.26, .9)) - .2, length(p - vec2(.26, .9)) - .2); if (bw < 0.) m = 1.; d = min(d, bw); }
     return min(d, cl);
   }
   if (k == 3){
+    if (v == 1) p.x = -p.x;
     vec2 q = p - vec2(0., .5);
     float ring = abs(length(q) - .3) - .16;
     if (q.y < 0.) ring = 9.;
     float d = min(ring, sdSeg(p, vec2(.3, .5), vec2(.3, -.95), .16));
     d = min(d, sdSeg(p, vec2(-.3, .5), vec2(-.3, .32), .16));
-    m = step(.5, fract((p.x + p.y) * 2.4));
+    m = step(.5, fract((p.x + p.y) * (v == 2 ? 4. : 2.4)));
     return d;
   }
   if (k == 4){
+    // gingerbread: 0 arms out, 1 waving, 2 hands on hips, 3 running, 4 girl in a skirt
     float d = length(p - vec2(0., .58)) - .32;
     d = min(d, sdBox(p - vec2(0., -.12), vec2(.22, .36)) - .14);
-    d = min(d, sdSeg(p, vec2(-.68, .14), vec2(.68, .14), .16));
-    d = min(d, sdSeg(p, vec2(-.14, -.45), vec2(-.42, -.92), .16));
-    d = min(d, sdSeg(p, vec2(.14, -.45), vec2(.42, -.92), .16));
+    vec2 la = vec2(-.68, .14), ra = vec2(.68, .14), ll = vec2(-.42, -.92), rl = vec2(.42, -.92);
+    if (v == 1){ la = vec2(-.62, .62); ra = vec2(.68, .02); }
+    if (v == 3){ la = vec2(-.6, .45); ra = vec2(.6, -.2); ll = vec2(-.62, -.72); rl = vec2(.25, -.98); }
+    if (v == 2){
+      d = min(d, sdSeg(p, vec2(-.2, .14), vec2(-.5, -.08), .14)); d = min(d, sdSeg(p, vec2(-.5, -.08), vec2(-.28, -.3), .13));
+      d = min(d, sdSeg(p, vec2(.2, .14), vec2(.5, -.08), .14)); d = min(d, sdSeg(p, vec2(.5, -.08), vec2(.28, -.3), .13));
+    } else {
+      d = min(d, sdSeg(p, vec2(-.18, .14), la, .16));
+      d = min(d, sdSeg(p, vec2(.18, .14), ra, .16));
+    }
+    if (v == 4) d = min(d, sdTrap(p - vec2(0., -.5), .62, .25, .28));
+    d = min(d, sdSeg(p, vec2(-.14, -.45), ll, .16));
+    d = min(d, sdSeg(p, vec2(.14, -.45), rl, .16));
     float ic = min(min(length(p - vec2(-.12, .62)), length(p - vec2(.12, .62))) - .06,
       min(length(p - vec2(0., .02)), length(p - vec2(0., -.26))) - .07);
     ic = min(ic, abs(length(p - vec2(0., .58)) - .2) - .025 + (p.y > .5 ? 9. : 0.));
+    if (v == 4) ic = min(ic, abs(p.y + .62) - .04 + (abs(p.x) > .6 ? 9. : 0.));
+    if (v == 1 || v == 3) ic = min(ic, sdBox(p - vec2(0., -.12), vec2(.25, .04)));
     m = ic < 0. ? 1. : 0.;
     return d;
   }
   if (k == 5){
-    float d = sdBox(p - vec2(0., -.18), vec2(.7, .64)) - .04;
-    float bow = min(length(p - vec2(-.24, .66)) - .22, length(p - vec2(.24, .66)) - .22);
-    m = (abs(p.x) < .11 || abs(p.y + .18) < .11 || bow < 0.) ? 1. : 0.;
+    // gift: 0 square, 1 tall, 2 wide and low, 3 two stacked, 4 round hatbox
+    vec2 b = v == 1 ? vec2(.5, .78) : v == 2 ? vec2(.85, .42) : vec2(.7, .64);
+    vec2 c = vec2(0., v == 2 ? -.3 : -.18);
+    float d = v == 4 ? sdEll(p - vec2(0., -.15), vec2(.72, .62)) : sdBox(p - c, b) - .04;
+    float top = c.y + b.y;
+    if (v == 3){ d = min(sdBox(p - vec2(0., -.45), vec2(.72, .42)), sdBox(p - vec2(.05, .25), vec2(.46, .3))) - .04; top = .55; }
+    float bow = min(length(p - vec2(-.22, top + .2)) - .2, length(p - vec2(.22, top + .2)) - .2);
+    float rib = (abs(p.x) < .1 || abs(p.y - c.y) < .1) ? 1. : 0.;
+    if (v == 3) rib = (abs(p.x) < .1 || abs(p.y + .45) < .09 || abs(p.y - .25) < .08) ? 1. : 0.;
+    if (v == 4) rib = abs(p.y - .1) < .1 ? 1. : 0.;
+    if (v == 2) rib = abs(p.x - .35) < .1 || abs(p.y - c.y) < .09 ? 1. : 0.;
+    m = (rib > 0. || bow < 0.) ? 1. : 0.;
     return min(d, bow);
   }
   if (k == 6){
     float a = mod(atan(p.y, p.x) + 3.14159265 / 6., 3.14159265 / 3.) - 3.14159265 / 6.;
     vec2 q = vec2(cos(a), abs(sin(a))) * length(p);
     float d = sdSeg(q, vec2(0.), vec2(.92, 0.), .085);
-    d = min(d, sdSeg(q, vec2(.48, 0.), vec2(.7, .22), .065));
-    d = min(d, sdSeg(q, vec2(.25, 0.), vec2(.38, .14), .06));
+    if (v == 0){ d = min(d, sdSeg(q, vec2(.48, 0.), vec2(.7, .22), .065)); d = min(d, sdSeg(q, vec2(.25, 0.), vec2(.38, .14), .06)); }
+    if (v == 1){ d = min(d, length(q - vec2(.92, 0.)) - .14); d = min(d, abs(length(p) - .38) - .06); }
+    if (v == 2){ d = min(d, sdSeg(q, vec2(.6, 0.), vec2(.82, .3), .06)); d = min(d, sdSeg(q, vec2(.6, 0.), vec2(.4, .2), .06)); d = min(d, length(p) - .2); }
     return d;
   }
   if (k == 7){
-    float d = sdEll(p - vec2(0., -.08), vec2(.6, .88));
-    d = min(d, sdBox(p - vec2(0., .86), vec2(.12, .1)));
+    float d = sdEll(p - vec2(0., -.08), v == 1 ? vec2(.72, .7) : vec2(.6, .88));
+    d = min(d, sdBox(p - vec2(0., v == 1 ? .66 : .86), vec2(.12, .1)));
     vec2 q = p * vec2(3.6, 3.2);
     q.x += mod(floor(q.y), 2.) * .5;
     m = smoothstep(.55, .75, length(fract(q) - vec2(.5, .25)));
+    if (v == 2){ float sn = sdEll(p - vec2(0., .5), vec2(.5, .2)); if (sn < 0.) m = 2.; }
     return d;
   }
-  if (k == 8 || k == 12) return sdStar5(p - vec2(0., -.06), .96, .46);
+  if (k == 8){
+    if (v == 1) return (length(p) - (.45 + .5 * pow(abs(cos(3. * atan(p.x, p.y))), 6.))) * .7;
+    if (v == 2){ vec2 a = abs(p); return (pow(a.x, .5) + pow(a.y, .5) - 1.) * .5; }
+    if (v == 3){ float d = sdStar5(p - vec2(0., -.06), .96, .46); m = sdStar5(p - vec2(0., -.06), .55, .46) < 0. ? 1. : 0.; return d; }
+    return sdStar5(p - vec2(0., -.06), .96, .46);
+  }
+  if (k == 12) return sdStar5(p - vec2(0., -.06), .96, .46);
   if (k == 9){
     float d = min(sdEll(p - vec2(-.45, .18), vec2(.45, .3)), sdEll(p - vec2(.45, .18), vec2(.45, .3)));
-    d = min(d, sdSeg(p, vec2(-.08, .05), vec2(-.38, -.85), .12));
-    d = min(d, sdSeg(p, vec2(.08, .05), vec2(.38, -.85), .12));
+    d = min(d, sdSeg(p, vec2(-.08, .05), vec2(v == 1 ? -.2 : -.38, -.85), .12));
+    d = min(d, sdSeg(p, vec2(.08, .05), vec2(v == 1 ? .2 : .38, -.85), .12));
     float kn = length(p - vec2(0., .15)) - .17;
     m = kn < 0. ? 1. : 0.;
+    if (v == 2 && kn >= 0.) m = step(.5, fract(p.x * 3.)) * step(.5, fract(p.y * 3.)) > 0. ? 1. : 0.;
     return min(d, kn);
   }
   if (k == 10){
+    if (v == 1 || v == 3) p.x = -p.x;
     float d = sdBox(p - vec2(.12, .28), vec2(.3, .58)) - .05;
     d = min(d, sdSeg(p, vec2(.12, -.42), vec2(-.42, -.56), .3));
     m = p.y > .56 ? 1. : 0.;
+    if (v >= 2 && p.y <= .56) m = fract(p.y * 3.) < .45 ? 1. : 0.;
     return d;
   }
   if (k == 11){
@@ -6165,14 +6212,15 @@ void main(){
   vec3 paper = sheetAt(gl_FragCoord.xy, l);
   float tooth = clamp((l - uBaseStats.x) / uBaseStats.y, -3., 3.);
   float soft = 1.2 / max(vPx, 1.);
-  int kind = int(vKind.x + .5);
+  int kv = int(vKind.x + .5), kind = kv - (kv / 16) * 16, vari = kv / 16;
   float second;
-  float sd = shape(vAt, kind, second);
-  float rr = 1. + sd * (kind <= 1 || kind == 14 ? 1.05 : 1.9), turn = atan(vAt.y, vAt.x);
+  float tilt = kind == 12 || kind == 11 || kind == 13 ? 0. : (vSeed.w - .5) * (kind == 0 || kind == 1 ? .3 : .7);
+  float sd = shape(rot(vAt, tilt), kind, vari, second);
+  float rr = 1. + sd * (kind <= 1 ? 1.05 : 1.9), turn = atan(vAt.y, vAt.x);
   float kglow = max(uGlow, vKind.z);
   // (its rim: wavering round it, the same at the seam)
   vec2 round_ = vec2(cos(turn), sin(turn)) * 1.3 + vSeed.zw * 40.;
-  float wave = (vnoise(round_) - .5) * .14 + (vnoise(round_ * 2.7) - .5) * .05;
+  float wave = ((vnoise(round_) - .5) * .14 + (vnoise(round_ * 2.7) - .5) * .05) * (kind == 12 ? .35 : 1.);
   float inside = 1. - smoothstep(1. - soft, 1. + soft, rr - wave + tooth * .025);
   if (inside <= .002 && kglow <= 0.) discard;
   // (paler in the middle, pooled at the rim, a little more in the paper's valleys)
@@ -6183,7 +6231,7 @@ void main(){
   float hr = uHighlight * (.8 + .4 * vSeed.y) * (kind == 1 ? 2.2 : kind == 0 ? 1. : kind == 11 ? 1.4 : .45);
   float hw = (vnoise(h * 3. + vSeed.xy * 30.) - .5) * .12;
   float bare = 1. - smoothstep(hr - soft, hr + soft, length(h * vec2(1., 1.15)) + hw + tooth * .02);
-  vec3 ink = mix(vInk, vInk2, second);
+  vec3 ink = second > 1.5 ? vec3(.5, .55, .75) * .6 : mix(vInk, vInk2, second);
   vec3 col = paper * exp(-ink * pool * gran * (1. - bare));
   // (glowing, at night: lit from inside, its colour as on white paper, paler and brighter, whatever
   // the paper; and a soft halo of its light round it)
