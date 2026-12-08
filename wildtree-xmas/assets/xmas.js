@@ -4,7 +4,7 @@
   const pick = a => a[Math.floor(Math.random() * a.length)];
   const rnd = (a, b) => a + Math.random() * (b - a);
   const RED = '#c8202f', GOLD = '#d9a21b', WHITE = '#ffffff', GREEN = '#1e7a4a', BLUE = '#2f6db5', PURPLE = '#8a3fb5', SILVER = '#9a9aae', PINK = '#e77fa6';
-  const CAP = 90; // 树上最多挂多少件
+  const CAP = 120; // 树上最多挂多少件
   // kind 形状, sc 大小, vars 造型数, inks 主色, ink2s 第二色, size 大小随机范围
   const KINDS = [
     { id: 'ball', name: '彩球', kind: 0, sc: 1, vars: 5, inks: [RED, GOLD, BLUE, SILVER, GREEN, PURPLE, PINK], ink2s: [WHITE, GOLD, RED, '#f3e6b0'], size: [.6, 1.45] },
@@ -13,6 +13,7 @@
     { id: 'cane', name: '拐杖糖', kind: 3, sc: 1.35, vars: 3, inks: ['#d0202a', GREEN, '#e05a9a'], ink2s: [WHITE], size: [.75, 1.3] },
     { id: 'ginger', name: '姜饼人', kind: 4, sc: 1.4, vars: 5, inks: ['#b5651d', '#a0521a', '#c27a33'], ink2s: [WHITE, '#ffd9e0'], size: [.75, 1.3] },
     { id: 'gift', name: '礼物', kind: 5, sc: 1.15, vars: 5, inks: [RED, GREEN, BLUE, PURPLE, GOLD, PINK, WHITE, '#2a9d9d'], ink2s: [GOLD, RED, WHITE, GREEN, SILVER], size: [.7, 1.4] },
+    { id: 'present', name: '礼物堆', present: true, inks: ['#c8202f'] },
     { id: 'flake', name: '雪花', kind: 6, sc: 1.3, vars: 3, inks: ['#7fa7d9', '#a9c4e8', '#9fb7e0', '#c0d4f0'], size: [.6, 1.4] },
     { id: 'cone', name: '松果', kind: 7, sc: 1.15, vars: 3, inks: ['#7a4a26', '#8a5a30'], ink2s: ['#c08a52'], size: [.75, 1.3] },
     { id: 'star', name: '星星', kind: 8, sc: 1.2, vars: 4, inks: ['#e8b923', '#f0c94a', SILVER, RED], ink2s: [RED, WHITE, GOLD], size: [.6, 1.35] },
@@ -23,7 +24,22 @@
     { id: 'top', name: '树顶星', kind: 12, sc: 3, vars: 1, inks: ['#e8b923'], top: true },
   ];
   const X = window.__xmas = { sel: 'ball', q: [], hue: 220, sat: 1, lum: 1, fx: 'water' };
-  window.__xmasMusic = true;
+  window.__xmasMusic = true; window.__xmasIn = 0;
+  const M = X.music = { bps: 2.05, pos: 0, t0: 0, timer: 0, until: 0 };
+  M.tick = () => {
+    const j = globalThis.__xmasJ, y = globalThis.__xmasY, D = globalThis.__xmasD;
+    const want = X.show || performance.now() < M.until;
+    if (!want || !j || !j.on) { clearInterval(M.timer); M.timer = 0; M.ac = null; j && j.hold(false); return; }
+    const ac = j.wake(); if (!ac || !y || !D) return;
+    if (M.ac !== ac) { M.ac = ac; M.t0 = ac.currentTime + .05 - M.pos / M.bps; }
+    const L = D.length ? 67 : 0, now = ac.currentTime, ahead = now + .18;
+    let b0 = (M.last ?? (now - M.t0) * M.bps), b1 = (ahead - M.t0) * M.bps;
+    for (let b = Math.floor(b0 / L) * L; b < b1; b += L) for (const nt of D) { const at = b + nt.at; if (at >= b0 && at < b1) y.pluck(nt, M.t0 + at / M.bps); }
+    M.last = b1; M.pos = (now - M.t0) * M.bps;
+  };
+  M.run = (ms = 0) => { if (ms) M.until = Math.max(M.until, performance.now() + ms); if (!M.timer) { const j = globalThis.__xmasJ; if (!j || !j.on) return; j.hold(true); M.last = undefined; M.ac = null; M.timer = setInterval(M.tick, 40); M.tick(); } };
+  addEventListener('xmas-ready', () => { const c = window.__scene && window.__scene.controls; c && c.addEventListener('change', () => { if (!X.show && c.state !== -1) M.run(450); }); });
+  for (const ev of ['pointermove']) addEventListener(ev, e => { if (e.buttons && !X.show && e.target && e.target.tagName === 'CANVAS') M.run(450); }, { passive: true });
   const kindOf = id => KINDS.find(k => k.id === id);
 
   function dress(x, k, fixedSize) {
@@ -59,6 +75,7 @@
     if (best && bd < .04 * (best.sc || 1) + .01) { best.fixed = false; B.letGo(best, 0); B.calm(); return true; }
     const k = kindOf(X.sel); if (!k) return false;
     if (k.top) { placeTop(B, e, t, P); return true; }
+    if (k.present) return X.gift(n, cam);
     if (count(e) >= CAP) { X.toast(FULL); return true; }
     if (k.run) return garland(B, e, t, n, cam, P);
     if (!B.hang0(e, t, n, cam, P)) return false;
@@ -66,11 +83,11 @@
     return true;
   };
   function garland(B, e, t, n, cam, P, delay = 0) {
-    const k = kindOf('garland'); let ok = false; const m = 9, c0 = Math.floor(Math.random() * 5), sag = rnd(.025, .045), w = rnd(.26, .36);
+    const k = kindOf('garland'); let ok = false; const m = 16, c0 = Math.floor(Math.random() * 5), sag = rnd(.03, .055), w = rnd(.42, .56);
     for (let i = 0; i < m; i++) {
       const f = i / (m - 1) - .5;
       const p = [n[0] + f * w / Math.max(cam.aspect, .4) * .55, n[1] - sag * (1 - 4 * f * f)];
-      if (B.hang0(e, t, p, cam, P)) { const x = e.list[e.list.length - 1]; dress(x, k, true); x.ink = ink(k.inks[(i + c0) % k.inks.length]); x.born = B.clock + delay + i * .04; ok = true; }
+      if (B.hang0(e, t, p, cam, P)) { const x = e.list[e.list.length - 1]; dress(x, k, true); x.ink = ink(k.inks[(i + c0) % k.inks.length]); x.born = B.clock + delay + i * .03; ok = true; }
     }
     return ok;
   }
@@ -126,7 +143,7 @@
   X.random = () => cmd((B, e, t, cam, P) => {
     const room = CAP - count(e);
     if (room <= 0) { X.toast(FULL); return; }
-    const b = box(t), pool = KINDS.filter(k => !k.run && !k.top);
+    const b = box(t), pool = KINDS.filter(k => !k.run && !k.top && !k.present);
     const n = Math.min(room, Math.round(rnd(12, 16)));
     for (let i = 0; i < n; i++) {
       const r = onTree(B, t, b, cam, .1, .85); if (!r) continue;
@@ -134,12 +151,13 @@
     }
     // (two garlands across the front, at two heights)
     const cx = 0;
-    for (const [yy, d] of [[rnd(-.02, .06), .3], [rnd(-.22, -.14), .6]]) if (count(e) + 9 <= CAP) garland(B, e, t, [cx + rnd(-.08, .08), yy], cam, P, d);
+    for (const [yy, d] of [[rnd(.1, .16), .3], [rnd(-.04, .02), .6], [rnd(-.2, -.14), .9]]) if (count(e) + 16 <= CAP) garland(B, e, t, [cx + rnd(-.05, .05), yy], cam, P, d);
+    if (X.gift && X.giftCount() < 6) for (let i = 0; i < 5; i++) setTimeout(() => X.gift([rnd(-1, 1), 0], cam), 400 + i * 260);
     if (!e.list.some(x => x.k === 'top')) placeTop(B, e, t, P);
     if (count(e) >= CAP) X.toast(FULL);
     B.calm();
   });
-  X.clear = () => cmd((B, e) => { for (const x of e.list) if (x.state === 0 && !x.fx) { if (x.fixed && x.wc) { x.hook.copy(x.wc); x.d.set(0, 0, 0); } x.fixed = false; B.letGo(x, Math.random() * .5); } });
+  X.clear = () => cmd((B, e) => { X.giftClear && X.giftClear(); for (const x of e.list) if (x.state === 0 && !x.fx) { if (x.fixed && x.wc) { x.hook.copy(x.wc); x.d.set(0, 0, 0); } x.fixed = false; B.letGo(x, Math.random() * .5); } });
 
   // ---- 质感：每种都是原作参数的一组取值
   const BASE = { paperColor: '#f5f3f0', paperTexture: .25, paperHighlights: .3, darkest: .5, snowfallColor: '#fbfaf5', snowfallFar: 0, baubleGlow: 0, snowfallAmount: .7,
@@ -197,33 +215,66 @@
     X.show = on;
     document.documentElement.classList.toggle('xm-show', on);
     const c = s.controls;
-    window.__xmasIn = on ? 1.9 : 0;
+    
     cancelAnimationFrame(spin);
     if (on) {
-      c.autoRotateSpeed = 3.2; c.autoRotate = true;
-      const step = () => { c.update(); s.wake(); spin = requestAnimationFrame(step); };
+      c.autoRotateSpeed = 1.1; c.autoRotate = true; M.run();
+      const step = () => { s.wake(); spin = requestAnimationFrame(step); };
       spin = requestAnimationFrame(step);
     } else { c.autoRotate = false; if (X.rec) X.record(); }
+    document.documentElement.classList.remove('xm-vid');
   };
-  // 拍照：画面 + 标题
-  function stamp(g, W, H) {
-    const k = W / 390;
-    g.textBaseline = 'top';
-    g.fillStyle = X.fx === 'night' ? '#e8c25a' : '#b8862a'; g.font = `700 ${22 * k}px XMoC, serif`; g.fillText('Merry Christmas', 24 * k, 22 * k);
-    g.fillStyle = X.fx === 'night' ? '#f3d9a0' : '#8e1b24'; g.font = `500 ${30 * k}px XWenKai, serif`; g.fillText('水彩圣诞树', 24 * k, 50 * k);
+  // ---- 相机：拍照 / 录像，真实保存到手机
+  const $ = id => document.getElementById(id);
+  const isWX = /MicroMessenger|QQ\//i.test(navigator.userAgent);
+  const stamp = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`; };
+  X.shots = [];
+  function grab() {
+    const s = scene(), cv = s.canvas, c = document.createElement('canvas'); c.width = cv.width; c.height = cv.height;
+    s.capture(c.getContext('2d')); return c;
+  }
+  function download(blob, name) {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  }
+  // (save: the system share sheet where it takes files, so it can go straight to the gallery; else a download)
+  X.saveShot = async (sh, viaShare = true) => {
+    const file = new File([sh.blob], sh.name, { type: sh.blob.type });
+    if (viaShare && navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: '水彩圣诞树' }); sh.saved = true; return 'share'; } catch (e) { if (e && e.name === 'AbortError') return 'abort'; }
+    }
+    download(sh.blob, sh.name); sh.saved = true; return 'download';
+  };
+  function shutterSound(kind) {
+    const ac = globalThis.__xmasJ && globalThis.__xmasJ.wake && globalThis.__xmasJ.wake(); if (!ac) return;
+    const t = ac.currentTime, n = ac.sampleRate * .12, b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0);
+    for (let i = 0; i < n; i++) { const u = i / n; d[i] = (Math.random() * 2 - 1) * Math.exp(-u * (kind === 'rec' ? 9 : 14)) * (u < .4 || u > .5 ? 1 : .2); }
+    const src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+    src.buffer = b; f.type = 'bandpass'; f.frequency.value = kind === 'rec' ? 900 : 2200; f.Q.value = .8; g.gain.value = .5;
+    src.connect(f).connect(g).connect(ac.destination); src.start(t);
+  }
+  function flyIn(srcCanvasOrUrl, isVideo) {
+    const fly = $('xm-fly'), th = $('xm-thumb'), r = th.getBoundingClientRect();
+    const url = typeof srcCanvasOrUrl === 'string' ? srcCanvasOrUrl : srcCanvasOrUrl.toDataURL('image/jpeg', .7);
+    fly.style.backgroundImage = `url(${url})`; fly.className = 'go0';
+    fly.style.setProperty('--tx', `${r.left + r.width / 2 - innerWidth / 2}px`);
+    fly.style.setProperty('--ty', `${r.top + r.height / 2 - innerHeight / 2}px`);
+    fly.style.setProperty('--s', `${r.width / innerWidth}`);
+    requestAnimationFrame(() => requestAnimationFrame(() => { fly.className = 'go1'; }));
+    setTimeout(() => { fly.className = ''; th.style.backgroundImage = `url(${url})`; th.classList.add('has'); th.classList.toggle('vid', !!isVideo); th.classList.remove('pop'); void th.offsetWidth; th.classList.add('pop'); }, 700);
   }
   X.photo = () => {
-    const s = scene(), cv = s.canvas, W = cv.width, H = cv.height;
-    const c = document.createElement('canvas'); c.width = W; c.height = H;
-    const g = c.getContext('2d'); s.capture(g); stamp(g, W, H);
-    c.toBlob(b => save(b, 'png'), 'image/png');
-    X.toast('已保存照片');
+    const c = grab();
+    document.documentElement.classList.add('xm-flash'); setTimeout(() => document.documentElement.classList.remove('xm-flash'), 360);
+    shutterSound('photo');
+    flyIn(c);
+    c.toBlob(async b => {
+      const sh = { blob: b, name: `水彩圣诞树-${stamp()}.png`, url: URL.createObjectURL(b), video: false }; X.shots.unshift(sh);
+      if (isWX) { X.toast('长按照片保存到相册'); setTimeout(() => X.view(0), 700); return; }
+      const how = await X.saveShot(sh, false);
+      X.toast(how === 'download' ? '已保存到手机' : '已保存');
+    }, 'image/png');
   };
-  function save(b, ext) {
-    const a = document.createElement('a'); a.href = URL.createObjectURL(b);
-    a.download = `水彩圣诞树-${Date.now()}.${ext}`; document.body.append(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-  }
   X.record = () => {
     if (X.rec) { X.rec.stop(); return; }
     const s = scene(); const st = s.canvas.captureStream(30);
@@ -231,19 +282,31 @@
       const ac = window.__xmasAC, out = window.__xmasOut;
       if (ac && out) { const d = ac.createMediaStreamDestination(); out.connect(d); X.recOut = d; d.stream.getAudioTracks().forEach(t => st.addTrack(t)); }
     } catch (_) {}
-    const types = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm'];
+    const types = ['video/mp4;codecs=avc1,mp4a.40.2', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
     const type = types.find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || '';
-    let r; try { r = new MediaRecorder(st, type ? { mimeType: type, videoBitsPerSecond: 6e6 } : {}); } catch (_) { X.toast('这个浏览器不支持录制'); return; }
+    let r; try { r = new MediaRecorder(st, type ? { mimeType: type, videoBitsPerSecond: 8e6 } : {}); } catch (_) { X.toast('这个浏览器不支持录像'); return; }
     const parts = []; r.ondataavailable = ev => ev.data.size && parts.push(ev.data);
-    r.onstop = () => {
+    r.onstop = async () => {
       try { X.recOut && window.__xmasOut.disconnect(X.recOut); } catch (_) {}
+      st.getTracks().forEach(t => t.stop());
       X.rec = null; document.documentElement.classList.remove('xm-rec'); clearInterval(X.recT);
-      save(new Blob(parts, { type: r.mimeType }), r.mimeType.includes('mp4') ? 'mp4' : 'webm'); X.toast('已保存视频');
+      shutterSound('rec'); flyIn(grab(), true);
+      const mt = r.mimeType || type || 'video/webm', b = new Blob(parts, { type: mt });
+      const sh = { blob: b, name: `水彩圣诞树-${stamp()}.${mt.includes('mp4') ? 'mp4' : 'webm'}`, url: URL.createObjectURL(b), video: true }; X.shots.unshift(sh);
+      if (isWX) { X.toast('微信里存不了视频，请用浏览器打开'); return; }
+      const how = await X.saveShot(sh, false);
+      X.toast(how === 'download' ? '视频已保存到手机' : '已保存');
     };
-    r.start(500); X.rec = r; X.recAt = Date.now(); document.documentElement.classList.add('xm-rec');
-    const lab = document.getElementById('xm-rec-t');
-    X.recT = setInterval(() => { const t = Math.floor((Date.now() - X.recAt) / 1000); lab && (lab.textContent = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`); if (t >= 60) X.record(); }, 250);
+    r.start(500); X.rec = r; X.recAt = Date.now(); document.documentElement.classList.add('xm-rec'); shutterSound('rec');
+    const lab = $('xm-rec-t');
+    X.recT = setInterval(() => { const t = Math.floor((Date.now() - X.recAt) / 1000); lab && (lab.textContent = `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`); if (t >= 60) X.record(); }, 250);
   };
-
+  // (the latest shot, large, with save and share; long-press also saves an image)
+  X.view = i => {
+    const sh = X.shots[i]; if (!sh) return;
+    const v = $('xm-view'), box = $('xm-view-m');
+    box.innerHTML = sh.video ? `<video src="${sh.url}" controls playsinline autoplay loop></video>` : `<img src="${sh.url}" alt="">`;
+    v.classList.add('on'); v.dataset.i = i;
+  };
   addEventListener('xmas-ready', () => { applyLook(); });
 })();
