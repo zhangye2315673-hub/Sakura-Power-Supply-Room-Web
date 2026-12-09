@@ -391,7 +391,7 @@
     };
     r.start(500); X.rec = r; X.recAt = Date.now(); document.documentElement.classList.add('xm-rec'); shutterSound('rec');
     const lab = $('xm-rec-t');
-    X.recT = setInterval(() => { const t = Math.floor((Date.now() - X.recAt) / 1000); lab && (lab.textContent = `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`); if (t >= 60) X.record(); }, 250);
+    X.recT = setInterval(() => { const t = Math.floor((Date.now() - X.recAt) / 1000); lab && (lab.textContent = `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`); if (t >= 30) X.record(); }, 250);
   };
   // (the latest shot, large, with save and share; long-press also saves an image)
   X.view = i => {
