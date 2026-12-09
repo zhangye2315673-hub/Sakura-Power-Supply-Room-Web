@@ -355,14 +355,27 @@ function setTab(i){pos[tab]=Math.round(off);const from=tabOff;let to=i;let dd=mo
  tab=TABS[i][0];pal.dataset.tab=tab;if(tab!=='col'){off=pos[tab];slots.forEach(s=>s.idx=null);layout()}else{drawHue();nm.textContent=hueName(X.hue)}X.sfx&&X.sfx('tick')}
 // ---- 水彩色环：一条首尾相接的色带，转到中间的颜色就是树色
 const hctx=hc.getContext('2d');let strip=null;const PX=2.2;// px per degree
-function paintStrip(){const w=Math.round(360*PX),h=40,c=document.createElement('canvas');c.width=w*2;c.height=h;const g=c.getContext('2d');
- let s=7;const R=()=>(s=(s*9301+49297)%233280)/233280;
- for(let pass=0;pass<3;pass++)for(let i=0;i<260;i++){const hu=R()*360,x=hu*PX,y=h/2+(R()-.5)*h*.5,r=8+R()*16,a=pass===2?.12:.22;
-  for(const ox of[0,w,-w,2*w]){const gr=g.createRadialGradient(x+ox,y,r*.1,x+ox,y,r);gr.addColorStop(0,`hsla(${hu},62%,${pass===2?48:60}%,${a})`);gr.addColorStop(.8,`hsla(${hu},64%,${pass===2?42:56}%,${a*1.2})`);gr.addColorStop(1,`hsla(${hu},60%,55%,0)`);g.fillStyle=gr;g.beginPath();g.ellipse(x+ox,y,r*1.6,r,0,0,7);g.fill()}}
- g.globalCompositeOperation='destination-in';const m=g.createLinearGradient(0,0,0,h);m.addColorStop(0,'#0000');m.addColorStop(.18,'#000');m.addColorStop(.82,'#000');m.addColorStop(1,'#0000');g.fillStyle=m;g.fillRect(0,0,c.width,h);
- strip={c,w,h}}
+function paintStrip(){const SC=3,w=Math.round(360*PX),h=46,W2=w*SC,H2=h*SC,c=document.createElement('canvas');c.width=W2*2;c.height=H2;const g=c.getContext('2d');
+ let s=11;const R=()=>(s=(s*9301+49297)%233280)/233280;
+ const wave=(n)=>{const a=[];for(let i=0;i<n;i++)a.push([1+Math.floor(R()*(i<3?6:i<6?60:260)),R()*7,(i<3?1:i<6?.55:.16)/(1+i*.3)]);return x=>{let v=0;for(const[f,p,m]of a)v+=Math.sin(x/W2*Math.PI*2*f+p)*m;return v}};
+ const top=wave(10),bot=wave(10),st=wave(7),lt=wave(5);
+ const img=g.createImageData(W2,H2),d=img.data;
+ const hsl=(H,S,L)=>{S/=100;L/=100;const k=n=>(n+H/30)%12,a=S*Math.min(L,1-L),f=n=>L-a*Math.max(-1,Math.min(k(n)-3,9-k(n),1));return[f(0)*255,f(8)*255,f(4)*255]};
+ const streaks=[];for(let i=0;i<18;i++)streaks.push([R()*H2,wave(4),1+R()*2.2,R()<.55?-1:1,R()*.5+.3]);
+ for(let x=0;x<W2;x++){const hu=x/(PX*SC);const t=H2*(.17+.075*top(x)),b=H2*(.83-.075*bot(x)),L0=60+5*lt(x);
+  const base=hsl(hu,50,L0),deep=hsl(hu,55,L0-20),lite=hsl(hu,42,L0+14);
+  for(let y=0;y<H2;y++){const o=(y*W2+x)*4;if(y<t-1||y>b+1){d[o+3]=0;continue}
+   const e=Math.min(y-t,b-y);let col=base,al=.93;
+   // soft vertical light band in the middle of the stroke
+   const mid=1-Math.abs((y-(t+b)/2)/((b-t)/2));let mix=Math.max(0,mid-.55)*.5;
+   let r=col[0]+(lite[0]-col[0])*mix,gg=col[1]+(lite[1]-col[1])*mix,bb=col[2]+(lite[2]-col[2])*mix;
+   for(const[sy,sw,sh,sg,sa]of streaks){const yy=sy+sw(x)*H2*.08,dd=Math.abs(y-yy);if(dd<sh){const k=(1-dd/sh)*sa*(.6+.4*st(x+sy*31));if(sg<0){r+=(deep[0]-r)*k;gg+=(deep[1]-gg)*k;bb+=(deep[2]-bb)*k}else{r+=(255-r)*k*.45;gg+=(255-gg)*k*.45;bb+=(255-bb)*k*.45}}}
+   if(e<4.5){const k=Math.max(0,1-e/4.5)*.9;r+=(deep[0]-r)*k;gg+=(deep[1]-gg)*k;bb+=(deep[2]-bb)*k}
+   const n=(R()-.5)*22;d[o]=r+n;d[o+1]=gg+n;d[o+2]=bb+n;d[o+3]=255*(e<0?Math.max(0,1+e):al)}}
+ g.putImageData(img,0,0);g.drawImage(c,0,0,W2,H2,W2,0,W2,H2);
+ strip={c,w,h,SC}}
 function drawHue(){if(tab!=='col')return;if(!strip)paintStrip();hctx.clearRect(0,0,W,130);const cy=Rd-0;// circle centre in canvas coords (canvas top = #xm top)
- for(let x=-4;x<W+4;x+=3){const th=Math.asin((x-W/2)/RH),hue=X.hue+(x-W/2)/PX,u=mod(hue*PX,strip.w);hctx.save();const[px,py]=at(RH,th);hctx.translate(px,py);hctx.rotate(th);hctx.drawImage(strip.c,u,0,3.4,strip.h,-1.7,-strip.h/2,3.4,strip.h);hctx.restore()}}
+ for(let x=-4;x<W+4;x+=3){const th=Math.asin((x-W/2)/RH),hue=X.hue+(x-W/2)/PX,u=mod(hue*PX,strip.w);hctx.save();const[px,py]=at(RH,th);hctx.translate(px,py);hctx.rotate(th);hctx.drawImage(strip.c,u*strip.SC,0,3.4*strip.SC,strip.h*strip.SC,-1.7,-strip.h/2,3.4,strip.h);hctx.restore()}}
 const NAMES=[[0,'朱红'],[18,'珊瑚'],[32,'橘橙'],[46,'香槟金'],[58,'柠檬黄'],[80,'嫩芽绿'],[112,'草绿'],[145,'松绿'],[170,'薄荷'],[190,'冰青'],[205,'天蓝'],[222,'冰蓝'],[240,'群青'],[262,'薰衣紫'],[285,'葡萄紫'],[310,'玫红'],[335,'玫瑰粉'],[352,'酒红']];
 const hueName=h=>{h=mod(h,360);let b=NAMES[0];for(const n of NAMES)if(h>=n[0]-6)b=n;return b[1]};
 let hueR=0;function setHue(h,final){X.hue=mod(h,360);drawHue();nm.textContent=hueName(X.hue);if(final){cancelAnimationFrame(hueR);hueR=0;X.color(X.hue,X.sat,X.lum)}else if(!hueR)hueR=requestAnimationFrame(()=>{hueR=0;X.color(X.hue,X.sat,X.lum)})}
