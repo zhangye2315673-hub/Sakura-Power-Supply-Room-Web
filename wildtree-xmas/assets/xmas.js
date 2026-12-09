@@ -243,7 +243,7 @@
     snow: { name: '覆雪银松', speck: [[SNOW, 300, [1, 1.7], 'up']] },
     gold: { name: '金箔粉', set: { baubleHighlight: .22 }, speck: [[GOLDLEAF, 150, [.6, 1.4]], [GOLDFLK, 160, [.6, 1.3]]] },
     frost: { name: '银霜边', set: { treePencilColor: '#ffffff', treePencilStrength: 1.6, treePencilWidth: 2.2 }, speck: [[FROST, 260, [.7, 1.1], 'up'], [FROSTSP, 120, [.7, 1.3]]] },
-    ice: { name: '冰凌垂滴', speck: [[ICICLE, 150, [.8, 1.4], 'down']] },
+    night: { name: '闪光夜灯', set: { paperColor: '#3e4b6d', paperTexture: .1, paperHighlights: .04, darkest: .12, snowfallColor: '#9aa6c0', snowfallFar: .85, baubleGlow: .3, snowfallAmount: .9 } },
     lights: { name: '星光灯点', speck: [[BULB, 150, [.7, 1.2]]] },
     berry: { name: '红果松果', cluster: true },
   };
