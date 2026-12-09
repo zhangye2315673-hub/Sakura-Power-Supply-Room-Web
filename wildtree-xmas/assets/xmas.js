@@ -189,17 +189,32 @@
     for (const x of e.list) { if (over <= 0) break; if (x.state === 0 && !x.fx && x.k !== 'top' && x.going < 0) { x.fixed = false; B.letGo(x, Math.random() * .3); over--; } }
   }
 
+  // (a garland wound round the tree: a line of bulbs on its surface, from angle a0 through span, sagging between)
+  function garland3(B, e, t, b, y0, a0, span, delay) {
+    const k = kindOf('garland'), m = Math.round(14 + span * 4), c0 = Math.floor(Math.random() * 5), H = b.max.y - b.min.y, sag = H * rnd(.025, .04), rise = H * rnd(-.05, .05);
+    const mm = t.mesh.matrixWorld.elements, cx = mm[12], cz = mm[14], R = H * 3; let n = 0;
+    for (let i = 0; i < m; i++) {
+      const f = i / (m - 1), a = a0 + span * f, y = b.min.y + H * y0 + rise * (f - .5) * 2 - sag * Math.sin(Math.PI * ((f * 3) % 1));
+      B.raycaster.set(B.V3(cx + Math.sin(a) * R, y, cz + Math.cos(a) * R), B.V3(-Math.sin(a), 0, -Math.cos(a)));
+      const h = B.raycaster.intersectObject(t.mesh, false)[0]; if (!h) continue;
+      const o = t.mesh.worldToLocal(h.point.clone()), l = B.V3(o.x, 0, o.z); l.lengthSq() < 1e-6 ? l.set(1, 0, 0) : l.normalize();
+      const x = B.mk(o, l); dress(x, k, true); x.ink = ink(k.inks[(i + c0) % k.inks.length]); x.born = B.clock + delay + i * .025; e.list.push(x); n++;
+    }
+    return n;
+  }
   X.random = () => cmd((B, e, t, cam, P) => {
     X.sfx('random');
-    const b = box(t), pool = KINDS.filter(k => !k.run && !k.top && !k.present);
-    const n = Math.round(rnd(14, 18)); room(B, e, n + 48);
+    const b = box(t), all = KINDS.filter(k => !k.run && !k.top && !k.present && k.id !== 'light');
+    // (each press: a fresh pick of 4–7 kinds of ornament, hung all the way round)
+    const pool = all.slice().sort(() => Math.random() - .5).slice(0, 4 + Math.floor(Math.random() * 4));
+    const n = Math.round(rnd(40, 48)), gN = 4 + (Math.random() < .5 ? 1 : 0); room(B, e, n + gN * 26);
+    const a0 = Math.random() * 6.2832;
     for (let i = 0; i < n; i++) {
-      const r = onTree(B, t, b, cam, .1, .85); if (!r) continue;
-      const x = B.mk(r[0], r[1]); dress(x, pick(pool)); x.born = B.clock + i * .05; e.list.push(x);
+      const r = onTree(B, t, b, cam, .1, .86, false); if (!r) continue;
+      const x = B.mk(r[0], r[1]); dress(x, pick(pool)); x.born = B.clock + i * .04; e.list.push(x);
     }
-    // (two garlands across the front, at two heights)
-    const cx = 0;
-    for (const [yy, d] of [[rnd(.1, .16), .3], [rnd(-.04, .02), .6], [rnd(-.2, -.14), .9]]) garland(B, e, t, [cx + rnd(-.05, .05), yy], cam, P, d);
+    // (4–5 garlands, spread up the tree, each wound part way round from a different side)
+    for (let g = 0; g < gN; g++) { const y0 = .2 + .62 * (g + rnd(.15, .85)) / gN; garland3(B, e, t, b, y0, a0 + g * 6.2832 / gN + rnd(-.3, .3), rnd(3.8, 4.6), .25 + g * .3); }
     if (X.gift && X.giftCount() < 6) for (let i = 0; i < 5; i++) setTimeout(() => X.gift([rnd(-1, 1), 0], cam), 400 + i * 260);
     if (!e.list.some(x => x.k === 'top')) placeTop(B, e, t, P);
     B.calm();
@@ -301,6 +316,7 @@
   // ---- 相机：拍照 / 录像，真实保存到手机
   const $ = id => document.getElementById(id);
   const isWX = /MicroMessenger|QQ\//i.test(navigator.userAgent);
+  const isMob = X.mob = /Android|iPhone|iPad|iPod|Mobile|HarmonyOS/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && matchMedia('(pointer:coarse)').matches);
   const stamp = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`; };
   X.shots = [];
   function grab() {
@@ -344,7 +360,7 @@
     flyIn(c);
     c.toBlob(async b => {
       const sh = { blob: b, name: `水彩圣诞树-${stamp()}.png`, url: URL.createObjectURL(b), video: false }; X.shots.unshift(sh);
-      if (isWX) { X.toast('长按照片保存到相册'); setTimeout(() => X.view(0), 700); return; }
+      if (isWX || isMob) { const r = new FileReader(); r.onload = () => { sh.data = r.result; const im = document.querySelector('#xm-view-m img'); if (im && X.shots[0] === sh) im.src = sh.data; }; r.readAsDataURL(b); X.toast('长按照片保存到相册'); setTimeout(() => X.view(0), 700); return; }
       const how = await X.saveShot(sh, false);
       X.toast(how === 'download' ? '已保存到手机' : '已保存');
     }, 'image/png');
@@ -368,6 +384,7 @@
       const mt = r.mimeType || type || 'video/webm', b = new Blob(parts, { type: mt });
       const sh = { blob: b, name: `水彩圣诞树-${stamp()}.${mt.includes('mp4') ? 'mp4' : 'webm'}`, url: URL.createObjectURL(b), video: true }; X.shots.unshift(sh);
       if (isWX) { X.toast('微信里存不了视频，请用浏览器打开'); return; }
+      if (isMob) { const how = await X.saveShot(sh, true); if (how === 'download') X.toast('视频在「下载」文件夹，可在相册/文件里找到'); else if (how !== 'abort') X.toast('已保存'); return; }
       const how = await X.saveShot(sh, false);
       X.toast(how === 'download' ? '视频已保存到手机' : '已保存');
     };
@@ -379,7 +396,7 @@
   X.view = i => {
     const sh = X.shots[i]; if (!sh) return;
     const v = $('xm-view'), box = $('xm-view-m');
-    box.innerHTML = sh.video ? `<video src="${sh.url}" controls playsinline autoplay loop></video>` : `<img src="${sh.url}" alt="">`;
+    box.innerHTML = sh.video ? `<video src="${sh.url}" controls playsinline autoplay loop></video>` : `<img src="${sh.data || sh.url}" alt="">`;
     v.classList.add('on'); v.dataset.i = i;
   };
   addEventListener('xmas-ready', () => { applyLook(); });
