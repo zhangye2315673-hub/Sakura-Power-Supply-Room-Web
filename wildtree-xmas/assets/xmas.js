@@ -209,20 +209,28 @@
   // ---- 质感：每种都是原作参数的一组取值
   const BASE = { paperColor: '#f5f3f0', paperTexture: .25, paperHighlights: .3, darkest: .5, snowfallColor: '#fbfaf5', snowfallFar: 0, baubleGlow: 0, snowfallAmount: .7,
     inkStrength: 2.25, saturation: .96, edge: .96, grain: .5, treePencilStrength: .36, treePencilColor: '#55585e', treePencilWidth: 1.9, treeStrokePigment: .95, floorStrokePigment: .95,
-    baubleSize: 22, baubleShake: 16, baublePigment: .6, baubleHighlight: .13, meltAmount: .7, meltStains: .62 };
+    baubleSize: 30, baubleShake: 16, baublePigment: .6, baubleHighlight: .13, meltAmount: .7, meltStains: .62 };
   // ---- 质感：树本身的材质（树色 + 一层覆盖物），不动背景
-  const SNOW = { id: 'snow', kind: 15, sc: .62, inks: ['#ffffff', '#fbfbf8', '#f4f7fb'] };
+  const SNOW = { id: 'snow', kind: 15, sc: .5, inks: ['#ffffff', '#fbfbf8', '#f4f7fb'] };
+  // 每种质感 = 树的颜料三色(亮面/暗面/深处) + 描线 + 笔触参数；pal(c) 用当前树色生成，固定色的质感不跟色环
+  const TREE0 = { treeTone: .3, treePencilStrength: .36, treePencilColor: '#55585e', treePencilWidth: 1.9, treeOutlineAmount: .03, treeOutlinePigment: .5, treeOutlineWidth: 6, treeStrokePigment: .95, treeStrokeBusy: .26, treeBaseShade: .9, treeCastShadow: .9, inkStrength: 2.25, baubleHighlight: .13 };
   const LOOKS = {
     water: { name: '水彩原色' },
-    snow: { name: '积雪松', hue: [150, .95, .62], speck: [SNOW, 420, [.8, 1.5], 'up'] },
-    gold: { name: '撒金粉', set: { baubleHighlight: .18 }, speck: [GLITTER, 170, [.8, 1.2]] },
+    snow: { name: '积雪松', pal: () => ({ paletteLight: '#fbfcfd', paletteShade: '#3f7a58', paletteDeep: '#123a26', paletteCast: '#b8c6dc' }),
+      set: { treeTone: .75, treeBaseShade: 1, treeStrokePigment: 1.1, treePencilStrength: .45, treePencilColor: '#2d3a33' }, speck: [SNOW, 160, [.7, 1.2], 'up'] },
+    gold: { name: '鎏金', pal: () => ({ paletteLight: '#f7e08f', paletteShade: '#d9a63a', paletteDeep: '#7a5212', paletteCast: '#c9963a' }),
+      set: { treeTone: .6, treePencilStrength: .9, treePencilColor: '#6b4a10', treePencilWidth: 1.6, baubleHighlight: .2, inkStrength: 2.6 }, speck: [GLITTER, 220, [.9, 1.4]] },
     night: { name: '闪光夜灯', set: { paperColor: '#3e4b6d', paperTexture: .1, paperHighlights: .04, darkest: .12, snowfallColor: '#9aa6c0', snowfallFar: .85, baubleGlow: .3, snowfallAmount: .9 } },
-    frost: { name: '银霜', hue: [212, .28, 1.1], speck: [{ id: 'fr', kind: 13, sc: .4, inks: ['#ffffff', '#c9d3e3', '#aab3c6'], glow: .15 }, 200, [.7, 1.3]] },
-    ice: { name: '冰晶', hue: [192, .85, 1.08], speck: [{ id: 'ic', kind: 13, sc: .48, inks: ['#ffffff', '#bdf0ff', '#e6fbff'], glow: .3 }, 160, [.7, 1.5]] },
-    candy: { name: '糖霜彩粒', hue: [342, .75, 1.06], speck: [{ id: 'sp', kind: 15, sc: .3, inks: ['#ff5a6e', '#ffd23f', '#3fc1ff', '#7ee07f', '#ffffff', '#b98cff'] }, 240, [.8, 1.3]] },
-    firefly: { name: '萤火', hue: [172, .9, .62], speck: [{ id: 'ff', kind: 15, sc: .36, inks: ['#ffe98a', '#fff3b8', '#d6ff8a'], glow: .65 }, 90, [.7, 1.3]] },
-    sequin: { name: '彩虹亮片', speck: [{ id: 'sq', kind: 13, sc: .62, inks: ['#ff5a6e', '#ffb13f', '#ffe14a', '#6fe07f', '#3fc1ff', '#9a7bff', '#ff7fd4'], glow: .35 }, 260, [.7, 1.3]] },
-    berry: { name: '冬青红果', hue: [140, .8, .72], speck: [{ id: 'hb', kind: 15, sc: .42, inks: ['#c8202f', '#d4252f', '#a8141f'] }, 110, [.7, 1.2]] },
+    frost: { name: '银霜', pal: c => ({ paletteLight: '#f6f8fb', paletteShade: c(12, 74), paletteDeep: c(18, 42), paletteCast: '#c3cbd8' }),
+      set: { treeTone: .5, treePencilStrength: 1, treePencilColor: '#8a97ab', treePencilWidth: 1.4, treeOutlineAmount: .25, treeOutlinePigment: .8 }, speck: [{ id: 'fr', kind: 13, sc: .55, inks: ['#ffffff', '#e8eef7'], glow: .2 }, 140, [.7, 1.3]] },
+    ice: { name: '冰晶', pal: c => ({ paletteLight: '#eefcff', paletteShade: '#9edcf0', paletteDeep: '#2f7fae', paletteCast: '#a9d8ee' }),
+      set: { treeTone: .45, inkStrength: 1.7, treePencilStrength: 1.1, treePencilColor: '#ffffff', treePencilWidth: 2.4, treeOutlineAmount: .5, treeOutlinePigment: 1, treeStrokeBusy: .45 }, speck: [{ id: 'ic', kind: 13, sc: .6, inks: ['#ffffff', '#dff8ff'], glow: .4 }, 120, [.7, 1.4]] },
+    ginger: { name: '姜饼糖霜', pal: () => ({ paletteLight: '#e9b77a', paletteShade: '#b9733a', paletteDeep: '#5e3214', paletteCast: '#c58a55' }),
+      set: { treeTone: .55, treePencilStrength: 1.3, treePencilColor: '#ffffff', treePencilWidth: 3, treeStrokePigment: 1.05 } },
+    sakura: { name: '樱粉落雪', pal: () => ({ paletteLight: '#fff0f4', paletteShade: '#f2a9c0', paletteDeep: '#a8436e', paletteCast: '#e8b3c6' }),
+      set: { treeTone: .55, inkStrength: 1.9, treePencilStrength: .5, treePencilColor: '#8a3a5a' } },
+    goldline: { name: '墨绿描金', pal: () => ({ paletteLight: '#4f8a68', paletteShade: '#23573c', paletteDeep: '#0b2a1a', paletteCast: '#3a6a52' }),
+      set: { treeTone: .4, inkStrength: 2.8, treePencilStrength: 1.4, treePencilColor: '#e2b13c', treePencilWidth: 2.2 } },
   };
   X.LOOKS = Object.entries(LOOKS).map(([id, l]) => [id, l.name]);
   function speck2(B, e, t, P, cam, [k, n, size, how]) {
@@ -240,8 +248,7 @@
   X.effect = fx => {
     if (fx === X.fx || !LOOKS[fx]) return;
     X.fx = fx; const L = LOOKS[fx];
-    if (L.hue) { [X.hue, X.sat, X.lum] = L.hue; dispatchEvent(new CustomEvent('xmas-hue', { detail: X.hue })); }
-    X.sfx('look');
+        X.sfx('look');
     cmd((B, e, t, cam, P) => {
       e.list = e.list.filter(x => !x.fx);
       if (L.speck) speck2(B, e, t, P, cam, L.speck);
@@ -256,6 +263,7 @@
   function palette() {
     const h = X.hue, s = X.sat, L = X.lum, night = X.fx === 'night';
     const c = (S, l) => hsl(h, Math.min(100, S * s), Math.max(4, Math.min(96, l * L)));
+    const L2 = LOOKS[X.fx]; if (L2 && L2.pal) return L2.pal(c);
     return night
       ? { paletteLight: c(35, 72), paletteShade: c(29, 41), paletteDeep: c(41, 14), paletteCast: c(38, 27) }
       : { paletteLight: c(50, 81), paletteShade: c(52, 66), paletteDeep: c(46, 44), paletteCast: c(55, 65) };
@@ -263,7 +271,7 @@
   let last = {};
   function applyLook() {
     const s = scene(); if (!s) return;
-    const want = { ...BASE, ...(LOOKS[X.fx].set || {}), ...palette() }, o = {};
+    const want = { ...BASE, ...TREE0, ...(LOOKS[X.fx].set || {}), ...palette() }, o = {};
     // (only what changed, so a switch repaints as little as it can)
     for (const k in want) if (last[k] !== want[k]) o[k] = want[k];
     last = want;
