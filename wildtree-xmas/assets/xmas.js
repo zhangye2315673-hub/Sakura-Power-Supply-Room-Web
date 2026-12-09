@@ -316,6 +316,7 @@
   // ---- 相机：拍照 / 录像，真实保存到手机
   const $ = id => document.getElementById(id);
   const isWX = /MicroMessenger|QQ\//i.test(navigator.userAgent);
+  const isWV = /; wv\)|Hark/i.test(navigator.userAgent);
   const isMob = X.mob = /Android|iPhone|iPad|iPod|Mobile|HarmonyOS/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && matchMedia('(pointer:coarse)').matches);
   const stamp = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`; };
   X.shots = [];
@@ -360,9 +361,9 @@
     flyIn(c);
     c.toBlob(async b => {
       const sh = { blob: b, name: `水彩圣诞树-${stamp()}.png`, url: URL.createObjectURL(b), video: false }; X.shots.unshift(sh);
-      if (isWX || isMob) { const r = new FileReader(); r.onload = () => { sh.data = r.result; const im = document.querySelector('#xm-view-m img'); if (im && X.shots[0] === sh) im.src = sh.data; }; r.readAsDataURL(b); X.toast('长按照片保存到相册'); setTimeout(() => X.view(0), 700); return; }
+      if (isWX || isWV) { const r = new FileReader(); r.onload = () => { sh.data = r.result; const im = document.querySelector('#xm-view-m img'); if (im && X.shots[0] === sh) im.src = sh.data; }; r.readAsDataURL(b); X.toast('长按照片保存到相册'); setTimeout(() => X.view(0), 700); return; }
       const how = await X.saveShot(sh, false);
-      X.toast(how === 'download' ? '已保存到手机' : '已保存');
+      X.toast(isMob ? '已存到相册' : '已保存');
     }, 'image/png');
   };
   X.record = () => {
@@ -384,9 +385,9 @@
       const mt = r.mimeType || type || 'video/webm', b = new Blob(parts, { type: mt });
       const sh = { blob: b, name: `水彩圣诞树-${stamp()}.${mt.includes('mp4') ? 'mp4' : 'webm'}`, url: URL.createObjectURL(b), video: true }; X.shots.unshift(sh);
       if (isWX) { X.toast('微信里存不了视频，请用浏览器打开'); return; }
-      if (isMob) { const how = await X.saveShot(sh, true); if (how === 'download') X.toast('视频在「下载」文件夹，可在相册/文件里找到'); else if (how !== 'abort') X.toast('已保存'); return; }
+      if (isWV) { X.toast('请用手机浏览器打开才能存视频'); return; }
       const how = await X.saveShot(sh, false);
-      X.toast(how === 'download' ? '视频已保存到手机' : '已保存');
+      X.toast(isMob ? '视频已存到相册' : '已保存');
     };
     r.start(500); X.rec = r; X.recAt = Date.now(); document.documentElement.classList.add('xm-rec'); shutterSound('rec');
     const lab = $('xm-rec-t');
