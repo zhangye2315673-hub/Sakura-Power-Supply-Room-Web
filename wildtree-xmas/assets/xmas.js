@@ -215,7 +215,7 @@
     }
     // (4–5 garlands, spread up the tree, each wound part way round from a different side)
     for (let g = 0; g < gN; g++) { const y0 = .2 + .62 * (g + rnd(.15, .85)) / gN; garland3(B, e, t, b, y0, a0 + g * 6.2832 / gN + rnd(-.3, .3), rnd(3.8, 4.6), .25 + g * .3); }
-    if (X.gift && X.giftCount() < 6) for (let i = 0; i < 5; i++) setTimeout(() => X.gift([rnd(-1, 1), 0], cam), 400 + i * 260);
+    if (X.gift && X.giftCount() < 8) { const g0 = Math.random(), gN = 8; for (let i = 0; i < gN; i++) setTimeout(() => X.gift([(((i + g0) / gN) * 2 - 1) * Math.PI / 1.1, 0], cam), 400 + i * 200); }
     if (!e.list.some(x => x.k === 'top')) placeTop(B, e, t, P);
     B.calm();
   });
@@ -229,23 +229,23 @@
   const SNOW = { id: 'snow', kind: 15, sc: .5, inks: ['#ffffff', '#fbfbf8', '#f4f7fb'] };
   // 每种质感 = 树的颜料三色(亮面/暗面/深处) + 描线 + 笔触参数；pal(c) 用当前树色生成，固定色的质感不跟色环
   const TREE0 = { treeTone: .3, treePencilStrength: .36, treePencilColor: '#55585e', treePencilWidth: 1.9, treeOutlineAmount: .03, treeOutlinePigment: .5, treeOutlineWidth: 6, treeStrokePigment: .95, treeStrokeBusy: .26, treeBaseShade: .9, treeCastShadow: .9, inkStrength: 2.25, baubleHighlight: .13 };
+  // 质感 = 叠在树上的一层效果，不改树色（树色永远跟色环）
+  const GOLDLEAF = { id: 'gl', kind: 13, sc: .4, inks: ['#d4a017', '#e6b422', '#c9962a', '#f0d060'], glow: .15 };
+  const GOLDFLK = { id: 'gf', kind: 0, sc: .22, inks: ['#d9a21b', '#e8c25a', '#c9962a'] };
+  const FROST = { id: 'fr', kind: 15, sc: .3, inks: ['#ffffff', '#f4f8fc'], glow: .35 };
+  const FROSTSP = { id: 'fs', kind: 13, sc: .5, inks: ['#ffffff', '#eef6ff'], glow: .7 };
+  const ICICLE = { id: 'ic', kind: 14, sc: 1.25, inks: ['#7fc4e6', '#9ad3ef', '#6bb6de'], ink2s: ['#ffffff'], glow: .3 };
+  const BULB = { id: 'lt', kind: 0, sc: .3, inks: ['#ffd36a', '#ffe9a8', '#ffc24a', '#fff2c8'], glow: .9 };
+  const BERRY = { id: 'be', kind: 0, sc: .3, inks: ['#c8202f', '#b5161d', '#d83a3a'], ink2s: ['#ffffff'] };
+  const PINE = { id: 'pc', kind: 7, sc: .95, inks: ['#7a4a26', '#8a5a30'], ink2s: ['#c08a52'] };
   const LOOKS = {
-    water: { name: '水彩原色' },
-    snow: { name: '积雪松', pal: () => ({ paletteLight: '#fbfcfd', paletteShade: '#3f7a58', paletteDeep: '#123a26', paletteCast: '#b8c6dc' }),
-      set: { treeTone: .75, treeBaseShade: 1, treeStrokePigment: 1.1, treePencilStrength: .45, treePencilColor: '#2d3a33' }, speck: [SNOW, 160, [.7, 1.2], 'up'] },
-    gold: { name: '鎏金', pal: () => ({ paletteLight: '#f7e08f', paletteShade: '#d9a63a', paletteDeep: '#7a5212', paletteCast: '#c9963a' }),
-      set: { treeTone: .6, treePencilStrength: .9, treePencilColor: '#6b4a10', treePencilWidth: 1.6, baubleHighlight: .2, inkStrength: 2.6 }, speck: [GLITTER, 220, [.9, 1.4]] },
-    night: { name: '闪光夜灯', set: { paperColor: '#3e4b6d', paperTexture: .1, paperHighlights: .04, darkest: .12, snowfallColor: '#9aa6c0', snowfallFar: .85, baubleGlow: .3, snowfallAmount: .9 } },
-    frost: { name: '银霜', pal: c => ({ paletteLight: '#f6f8fb', paletteShade: c(12, 74), paletteDeep: c(18, 42), paletteCast: '#c3cbd8' }),
-      set: { treeTone: .5, treePencilStrength: 1, treePencilColor: '#8a97ab', treePencilWidth: 1.4, treeOutlineAmount: .25, treeOutlinePigment: .8 }, speck: [{ id: 'fr', kind: 13, sc: .55, inks: ['#ffffff', '#e8eef7'], glow: .2 }, 140, [.7, 1.3]] },
-    ice: { name: '冰晶', pal: c => ({ paletteLight: '#eefcff', paletteShade: '#9edcf0', paletteDeep: '#2f7fae', paletteCast: '#a9d8ee' }),
-      set: { treeTone: .45, inkStrength: 1.7, treePencilStrength: 1.1, treePencilColor: '#ffffff', treePencilWidth: 2.4, treeOutlineAmount: .5, treeOutlinePigment: 1, treeStrokeBusy: .45 }, speck: [{ id: 'ic', kind: 13, sc: .6, inks: ['#ffffff', '#dff8ff'], glow: .4 }, 120, [.7, 1.4]] },
-    ginger: { name: '姜饼糖霜', pal: () => ({ paletteLight: '#e9b77a', paletteShade: '#b9733a', paletteDeep: '#5e3214', paletteCast: '#c58a55' }),
-      set: { treeTone: .55, treePencilStrength: 1.3, treePencilColor: '#ffffff', treePencilWidth: 3, treeStrokePigment: 1.05 } },
-    sakura: { name: '樱粉落雪', pal: () => ({ paletteLight: '#fff0f4', paletteShade: '#f2a9c0', paletteDeep: '#a8436e', paletteCast: '#e8b3c6' }),
-      set: { treeTone: .55, inkStrength: 1.9, treePencilStrength: .5, treePencilColor: '#8a3a5a' } },
-    goldline: { name: '墨绿描金', pal: () => ({ paletteLight: '#4f8a68', paletteShade: '#23573c', paletteDeep: '#0b2a1a', paletteCast: '#3a6a52' }),
-      set: { treeTone: .4, inkStrength: 2.8, treePencilStrength: 1.4, treePencilColor: '#e2b13c', treePencilWidth: 2.2 } },
+    water: { name: '素树' },
+    snow: { name: '覆雪银松', speck: [[SNOW, 300, [1, 1.7], 'up']] },
+    gold: { name: '金箔粉', set: { baubleHighlight: .22 }, speck: [[GOLDLEAF, 150, [.6, 1.4]], [GOLDFLK, 160, [.6, 1.3]]] },
+    frost: { name: '银霜边', set: { treePencilColor: '#ffffff', treePencilStrength: 1.6, treePencilWidth: 2.2 }, speck: [[FROST, 260, [.7, 1.1], 'up'], [FROSTSP, 120, [.7, 1.3]]] },
+    ice: { name: '冰凌垂滴', speck: [[ICICLE, 150, [.8, 1.4], 'down']] },
+    lights: { name: '星光灯点', speck: [[BULB, 150, [.7, 1.2]]] },
+    berry: { name: '红果松果', cluster: true },
   };
   X.LOOKS = Object.entries(LOOKS).map(([id, l]) => [id, l.name]);
   function speck2(B, e, t, P, cam, [k, n, size, how]) {
@@ -256,8 +256,24 @@
       x.fixed = true; x.fx = true; x.born = B.clock + Math.random() * .9;
       const rad = B.radius(x, P);
       if (how === 'up') { x.point.y += rad * .55; x.point.addScaledVector(r[1], rad * .1); }
+      else if (how === 'down') { x.point.y -= rad * .75; x.point.addScaledVector(r[1], rad * .15); }
       else { x.point.y -= rad * .2; x.point.addScaledVector(r[1], -rad * .2); }
       e.list.push(x);
+    }
+  }
+  function berries(B, e, t, P, cam) {
+    const b = box(t);
+    for (let i = 0; i < 80; i++) {
+      const r = onTree(B, t, b, cam, .07, .93, false); if (!r) continue;
+      const cone = Math.random() < .35, born = B.clock + Math.random() * .9;
+      if (cone) { const x = B.mk(r[0], r[1]); dress(x, PINE, true); x.sc *= rnd(.8, 1.2); x.fixed = true; x.fx = true; x.born = born; e.list.push(x); continue; }
+      const m = 3 + (Math.random() < .5 ? 1 : 0), a0 = Math.random() * 6.28;
+      for (let j = 0; j < m; j++) {
+        const x = B.mk(r[0].clone(), r[1]); dress(x, BERRY, true); x.sc *= rnd(.85, 1.15); x.fixed = true; x.fx = true; x.born = born + j * .03;
+        const rad = B.radius(x, P), a = a0 + j * 6.28 / m;
+        x.point.y += Math.sin(a) * rad * 1.3; x.point.addScaledVector(B.V3(r[1].z, 0, -r[1].x), Math.cos(a) * rad * 1.3); x.point.addScaledVector(r[1], rad * .3);
+        e.list.push(x);
+      }
     }
   }
   X.effect = fx => {
@@ -266,7 +282,8 @@
         X.sfx('look');
     cmd((B, e, t, cam, P) => {
       e.list = e.list.filter(x => !x.fx);
-      if (L.speck) speck2(B, e, t, P, cam, L.speck);
+      if (L.speck) for (const sp of L.speck) speck2(B, e, t, P, cam, sp);
+      if (L.cluster) berries(B, e, t, P, cam);
     });
     applyLook();
   };
@@ -278,7 +295,6 @@
   function palette() {
     const h = X.hue, s = X.sat, L = X.lum, night = X.fx === 'night';
     const c = (S, l) => hsl(h, Math.min(100, S * s), Math.max(4, Math.min(96, l * L)));
-    const L2 = LOOKS[X.fx]; if (L2 && L2.pal) return L2.pal(c);
     return night
       ? { paletteLight: c(35, 72), paletteShade: c(29, 41), paletteDeep: c(41, 14), paletteCast: c(38, 27) }
       : { paletteLight: c(50, 81), paletteShade: c(52, 66), paletteDeep: c(46, 44), paletteCast: c(55, 65) };

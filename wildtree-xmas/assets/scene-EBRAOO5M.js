@@ -6193,6 +6193,11 @@ float shape(vec2 p, int k, int v, out float m){
   if (k == 15){
     return length(p * vec2(.62, 1.55) + vec2(0., .25)) - .62;
   }
+  if (k == 14){
+    float w = .36 * clamp((p.y + .95) / 1.9, 0., 1.);
+    m = p.y > .55 ? 1. : 0.;
+    return max(abs(p.x) - w, abs(p.y) - .95) * .8;
+  }
   if (k == 13){
     vec2 a = abs(p);
     return (pow(a.x, .5) + pow(a.y, .5) - 1.) * .5;
@@ -6217,7 +6222,7 @@ void main(){
   float soft = 1.2 / max(vPx, 1.);
   int kv = int(vKind.x + .5), kind = kv - (kv / 16) * 16, vari = kv / 16;
   float second;
-  float tilt = kind == 12 || kind == 11 || kind == 13 ? 0. : (vSeed.w - .5) * (kind == 0 || kind == 1 ? .3 : .7);
+  float tilt = kind == 12 || kind == 11 || kind == 13 || kind == 14 ? 0. : (vSeed.w - .5) * (kind == 0 || kind == 1 ? .3 : .7);
   float sd = shape(rot(vAt, tilt), kind, vari, second);
   float rr = 1. + sd * (kind <= 1 ? 1.05 : 1.9), turn = atan(vAt.y, vAt.x);
   float kglow = max(uGlow, vKind.z);
