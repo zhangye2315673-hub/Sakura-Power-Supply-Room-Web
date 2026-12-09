@@ -2,7 +2,7 @@
 (() => {
   const X = window.__xmas;
   const rnd = (a, b) => a + Math.random() * (b - a), pick = a => a[Math.floor(Math.random() * a.length)];
-  const MAX = 42, LAYERS = 3, G = 9.81;
+  const MAX = 56, LAYERS = 3, G = 9.81;
   let T, scene, occ, sun, list = [], busy = 0, ready = false, tree = null;
 
   // ---- 水彩包装纸：画在 canvas 上，边缘积色，带纸纹
@@ -176,12 +176,12 @@
   X.gift = (n = [0, 0], cam) => {
     const tr = X.t; if (!tr) return false;
     if (!ready && !init(tr)) return false;
-    if (list.length >= MAX) { X.toast('礼物堆满啦！'); return true; }
+    if (list.length >= MAX) return true;
     const F = frame(); cam = cam || X.cam;
     const camAz = Math.atan2(cam.position.x - F.cx, cam.position.z - F.cz);
     const g = make(F.H * rnd(.055, .1));
     const at = spot(F, camAz + n[0] * 1.1, g);
-    if (!at) { X.toast('礼物堆满啦！'); return true; }
+    if (!at) return true;
     // (it leaves the tree high up on the side toward where it lands)
     const a = Math.atan2(at.x - F.cx, at.z - F.cz), hy = F.H * rnd(.55, .7), rad = F.W * (1 - hy / F.H) * .9 + g.r;
     const s0 = new T.C(F.cx + Math.sin(a) * rad, hy, F.cz + Math.cos(a) * rad);
@@ -189,7 +189,7 @@
     const o = { ...g, tx: at.x, tz: at.z, ty: at.y, layer: at.layer, p: s0, v: new T.C((at.x - s0.x) / tf, 1.2, (at.z - s0.z) / tf),
       yaw: rnd(0, 6.28), yawTo: rnd(0, 6.28), spin: new T.C(rnd(-4, 4), rnd(-3, 3), rnd(-4, 4)), rot: new T.C(rnd(-1, 1), 0, rnd(-1, 1)), t: 0, state: 0, bounce: 0, born: performance.now() };
     o.grp.position.copy(s0); scene.add(o.grp); scene.add(o.sh); o.sh.position.set(at.x, at.y + .01 + at.layer * .001, at.z); o.sh.visible = at.layer === 0;
-    list.push(o); busy++; window.__giftBusy = true; wake(); return true;
+    list.push(o); busy++; X.sfx && X.sfx('present'); window.__giftBusy = true; wake(); return true;
   };
   X.giftClear = () => { for (const o of list) { o.state = 3; o.t = 0; } if (list.length) { busy = list.length; window.__giftBusy = true; wake(); } };
   X.giftCount = () => list.length; X._g = () => ({ F: frame(), l: list.map(o => [o.state, +o.p.x.toFixed(2), +o.p.y.toFixed(2), +o.p.z.toFixed(2), +o.ty.toFixed(2), o.layer]) });
@@ -202,7 +202,7 @@
         o.t += dt; o.v.y -= G * dt; o.p.addScaledVector(o.v, dt);
         o.rot.x += o.spin.x * dt; o.rot.z += o.spin.z * dt; o.yaw += o.spin.y * dt;
         const k = Math.min(1, o.t / .55); o.p.x += (o.tx - o.p.x) * k * .08; o.p.z += (o.tz - o.p.z) * k * .08;
-        if (o.p.y <= o.ty && o.v.y < 0) { o.p.set(o.tx, o.ty, o.tz); o.state = 1; o.t = 0; o.impact = Math.min(1, -o.v.y / 8); o.r0 = o.rot.clone(); }
+        if (o.p.y <= o.ty && o.v.y < 0) { o.p.set(o.tx, o.ty, o.tz); o.state = 1; o.t = 0; X.sfx && X.sfx('land', o.layer * 3 + Math.floor(Math.random() * 3)); o.impact = Math.min(1, -o.v.y / 8); o.r0 = o.rot.clone(); }
         moving++;
       } else if (o.state === 1) { // landing: a hop, a squash, settle flat
         o.t += dt; const u = Math.min(1, o.t / .55);

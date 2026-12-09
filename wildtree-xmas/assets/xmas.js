@@ -4,7 +4,7 @@
   const pick = a => a[Math.floor(Math.random() * a.length)];
   const rnd = (a, b) => a + Math.random() * (b - a);
   const RED = '#c8202f', GOLD = '#d9a21b', WHITE = '#ffffff', GREEN = '#1e7a4a', BLUE = '#2f6db5', PURPLE = '#8a3fb5', SILVER = '#9a9aae', PINK = '#e77fa6';
-  const CAP = 120; // 树上最多挂多少件
+  const CAP = 300; // 树上最多挂多少件（满了就让最早的一件掉下来，不提示）
   // kind 形状, sc 大小, vars 造型数, inks 主色, ink2s 第二色, size 大小随机范围
   const KINDS = [
     { id: 'ball', name: '彩球', kind: 0, sc: 1, vars: 5, inks: [RED, GOLD, BLUE, SILVER, GREEN, PURPLE, PINK], ink2s: [WHITE, GOLD, RED, '#f3e6b0'], size: [.6, 1.45] },
@@ -41,6 +41,51 @@
   addEventListener('xmas-ready', () => { const c = window.__scene && window.__scene.controls; c && c.addEventListener('change', () => { if (!X.show && c.state !== -1) M.run(450); }); });
   for (const ev of ['pointermove']) addEventListener(ev, e => { if (e.buttons && !X.show && e.target && e.target.tagName === 'CANVAS') M.run(450); }, { passive: true });
   const kindOf = id => KINDS.find(k => k.id === id);
+  // ---- 音效：每种道具一个声音，都在 C 大调五声音阶里，叠在一起也好听
+  globalThis.__xmasNoHang = true;
+  const PENTA = [0, 2, 4, 7, 9], nfreq = (deg, oct = 6) => 261.63 * 2 ** (oct - 4 + (PENTA[((deg % 5) + 5) % 5] + 12 * Math.floor(deg / 5)) / 12);
+  let sfxN = 0, sfxT = 0;
+  function A() { const j = globalThis.__xmasJ; const ac = j && j.wake && j.wake(); if (!ac) return null; return ac; }
+  function out(ac) { return globalThis.__xmasOut || ac.destination; }
+  function tone(ac, f, t, dur, g, type = 'sine', f2 = 0, att = .004) {
+    const o = ac.createOscillator(), v = ac.createGain(); o.type = type; o.frequency.setValueAtTime(f, t); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + dur * .6);
+    v.gain.setValueAtTime(0, t); v.gain.linearRampToValueAtTime(g, t + att); v.gain.exponentialRampToValueAtTime(g / 800, t + dur);
+    o.connect(v).connect(out(ac)); o.start(t); o.stop(t + dur + .05);
+  }
+  let nbuf;
+  function noise(ac, t, dur, g, type, f, Q = 1, f2 = 0) {
+    if (!nbuf || nbuf.sampleRate !== ac.sampleRate) { nbuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate); const d = nbuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+    const s = ac.createBufferSource(), fl = ac.createBiquadFilter(), v = ac.createGain(); s.buffer = nbuf; fl.type = type; fl.frequency.setValueAtTime(f, t); if (f2) fl.frequency.exponentialRampToValueAtTime(f2, t + dur); fl.Q.value = Q;
+    v.gain.setValueAtTime(0, t); v.gain.linearRampToValueAtTime(g, t + .005); v.gain.exponentialRampToValueAtTime(g / 500, t + dur);
+    s.connect(fl).connect(v).connect(out(ac)); s.start(t, Math.random() * .5); s.stop(t + dur + .05);
+  }
+  const SFX = {
+    ball: (ac, t, d) => { const f = nfreq(d, 6); tone(ac, f, t, .5, .16); tone(ac, f * 2.01, t, .25, .05); },
+    glass: (ac, t, d) => { const f = nfreq(d + 2, 6); tone(ac, f, t, 1.1, .12); tone(ac, f * 1.5, t + .01, .7, .05); tone(ac, f * 3.02, t, .35, .03); },
+    bell: (ac, t, d) => { for (let i = 0; i < 3; i++) { const f = 2300 + 260 * i + Math.random() * 120, u = t + i * .045; tone(ac, f, u, .35, .05); tone(ac, f * 2.76, u, .18, .02); } noise(ac, t, .12, .05, 'highpass', 6000); },
+    cane: (ac, t, d) => { const f = nfreq(d, 5); tone(ac, f, t, .25, .13, 'triangle'); tone(ac, f * 1.5, t + .07, .25, .08, 'triangle'); },
+    ginger: (ac, t, d) => { tone(ac, nfreq(d, 5) * 1.0, t, .09, .22); noise(ac, t, .04, .1, 'bandpass', 1400, 3); tone(ac, nfreq(d + 1, 5), t + .1, .09, .14); },
+    gift: (ac, t) => { noise(ac, t, .12, .12, 'bandpass', 3200, .8); noise(ac, t + .06, .1, .08, 'bandpass', 2400, .8); tone(ac, 660, t + .02, .2, .07); },
+    flake: (ac, t, d) => { for (let i = 0; i < 4; i++) tone(ac, nfreq(d + 7 - i, 6), t + i * .045, .45, .035); },
+    cone: (ac, t) => { tone(ac, 320, t, .14, .2, 'sine', 260); noise(ac, t, .05, .1, 'lowpass', 700); },
+    star: (ac, t, d) => { for (let i = 0; i < 3; i++) tone(ac, nfreq(d + i * 2, 6), t + i * .06, .45, .07); },
+    bow: (ac, t) => { noise(ac, t, .22, .09, 'bandpass', 700, 2, 3200); },
+    sock: (ac, t) => { tone(ac, 180, t, .22, .2, 'sine', 140); noise(ac, t, .1, .08, 'lowpass', 420); },
+    light: (ac, t, d) => { tone(ac, nfreq(d, 6), t, .08, .04, 'square'); tone(ac, nfreq(d + 2, 6), t + .06, .1, .035, 'square'); },
+    garland: (ac, t, d) => { for (let i = 0; i < 8; i++) tone(ac, nfreq(d + i, 5), t + i * .045, .2, .045, 'square'); },
+    top: (ac, t) => { [0, 2, 4, 5, 7].forEach((k, i) => { tone(ac, nfreq(k, 5), t + i * .09, 1.2, .1); tone(ac, nfreq(k, 6), t + i * .09, .6, .03); }); },
+    present: (ac, t) => { tone(ac, 420, t, .16, .1, 'sine', 900); noise(ac, t, .12, .05, 'bandpass', 2000, 1, 5000); },
+    land: (ac, t, d) => { tone(ac, 150 + d * 8, t, .22, .25, 'sine', 95); noise(ac, t, .07, .09, 'lowpass', 600); },
+    random: (ac, t) => { for (let i = 0; i < 12; i++) { tone(ac, nfreq(i, 5), t + i * .055, .9, .08, 'triangle'); } [10, 12, 14].forEach((k, i) => tone(ac, nfreq(k, 5), t + .7 + i * .08, .8, .05)); },
+    clear: (ac, t) => { for (let i = 0; i < 9; i++) tone(ac, nfreq(12 - i, 5), t + i * .05, .5, .06, 'triangle'); },
+    tick: (ac, t) => { tone(ac, 2400, t, .03, .025, 'triangle'); },
+    look: (ac, t) => { for (let i = 0; i < 6; i++) tone(ac, nfreq(i * 2 + 5, 5), t + i * .04, .7, .04); },
+  };
+  X.sfx = (id, d) => {
+    const now = performance.now(); if (now - sfxT < 25 && id !== 'land') return; sfxT = now;
+    const ac = A(); const f = SFX[id]; if (!ac || !f) return;
+    f(ac, ac.currentTime + .01, d ?? (sfxN++ % 7));
+  };
 
   function dress(x, k, fixedSize) {
     const v = Math.floor(Math.random() * (k.vars || 1));
@@ -74,12 +119,12 @@
     }
     if (best && bd < .04 * (best.sc || 1) + .01) { best.fixed = false; B.letGo(best, 0); B.calm(); return true; }
     const k = kindOf(X.sel); if (!k) return false;
-    if (k.top) { placeTop(B, e, t, P); return true; }
+    if (k.top) { placeTop(B, e, t, P); X.sfx('top'); return true; }
     if (k.present) return X.gift(n, cam);
-    if (count(e) >= CAP) { X.toast(FULL); return true; }
-    if (k.run) return garland(B, e, t, n, cam, P);
+    room(B, e, k.run ? 16 : 1);
+    if (k.run) { const ok = garland(B, e, t, n, cam, P); ok && X.sfx('garland'); return ok; }
     if (!B.hang0(e, t, n, cam, P)) return false;
-    dress(e.list[e.list.length - 1], k);
+    dress(e.list[e.list.length - 1], k); X.sfx(k.id);
     return true;
   };
   function garland(B, e, t, n, cam, P, delay = 0) {
@@ -139,46 +184,67 @@
     // (the star's centre lands where the hook puts it: shift it once onto the tip)
     for (const x of e.list) if (x.want && x.wc && !x.adj) { x.adj = true; const d = x.want.clone().sub(x.wc); x.point.add(d); wake(); } while (X.q.length) X.q.shift()(B, e, t, cam, P); };
   const cmd = f => { X.q.push(f); wake(); };
+  function room(B, e, n) {
+    let over = count(e) + n - CAP; if (over <= 0) return;
+    for (const x of e.list) { if (over <= 0) break; if (x.state === 0 && !x.fx && x.k !== 'top' && x.going < 0) { x.fixed = false; B.letGo(x, Math.random() * .3); over--; } }
+  }
 
   X.random = () => cmd((B, e, t, cam, P) => {
-    const room = CAP - count(e);
-    if (room <= 0) { X.toast(FULL); return; }
+    X.sfx('random');
     const b = box(t), pool = KINDS.filter(k => !k.run && !k.top && !k.present);
-    const n = Math.min(room, Math.round(rnd(12, 16)));
+    const n = Math.round(rnd(14, 18)); room(B, e, n + 48);
     for (let i = 0; i < n; i++) {
       const r = onTree(B, t, b, cam, .1, .85); if (!r) continue;
       const x = B.mk(r[0], r[1]); dress(x, pick(pool)); x.born = B.clock + i * .05; e.list.push(x);
     }
     // (two garlands across the front, at two heights)
     const cx = 0;
-    for (const [yy, d] of [[rnd(.1, .16), .3], [rnd(-.04, .02), .6], [rnd(-.2, -.14), .9]]) if (count(e) + 16 <= CAP) garland(B, e, t, [cx + rnd(-.05, .05), yy], cam, P, d);
+    for (const [yy, d] of [[rnd(.1, .16), .3], [rnd(-.04, .02), .6], [rnd(-.2, -.14), .9]]) garland(B, e, t, [cx + rnd(-.05, .05), yy], cam, P, d);
     if (X.gift && X.giftCount() < 6) for (let i = 0; i < 5; i++) setTimeout(() => X.gift([rnd(-1, 1), 0], cam), 400 + i * 260);
     if (!e.list.some(x => x.k === 'top')) placeTop(B, e, t, P);
-    if (count(e) >= CAP) X.toast(FULL);
     B.calm();
   });
-  X.clear = () => cmd((B, e) => { X.giftClear && X.giftClear(); for (const x of e.list) if (x.state === 0 && !x.fx) { if (x.fixed && x.wc) { x.hook.copy(x.wc); x.d.set(0, 0, 0); } x.fixed = false; B.letGo(x, Math.random() * .5); } });
+  X.clear = () => cmd((B, e) => { X.sfx('clear'); X.giftClear && X.giftClear(); for (const x of e.list) if (x.state === 0 && !x.fx) { if (x.fixed && x.wc) { x.hook.copy(x.wc); x.d.set(0, 0, 0); } x.fixed = false; B.letGo(x, Math.random() * .5); } });
 
   // ---- 质感：每种都是原作参数的一组取值
   const BASE = { paperColor: '#f5f3f0', paperTexture: .25, paperHighlights: .3, darkest: .5, snowfallColor: '#fbfaf5', snowfallFar: 0, baubleGlow: 0, snowfallAmount: .7,
     inkStrength: 2.25, saturation: .96, edge: .96, grain: .5, treePencilStrength: .36, treePencilColor: '#55585e', treePencilWidth: 1.9, treeStrokePigment: .95, floorStrokePigment: .95,
     baubleSize: 22, baubleShake: 16, baublePigment: .6, baubleHighlight: .13, meltAmount: .7, meltStains: .62 };
+  // ---- 质感：树本身的材质（树色 + 一层覆盖物），不动背景
+  const SNOW = { id: 'snow', kind: 15, sc: .62, inks: ['#ffffff', '#fbfbf8', '#f4f7fb'] };
   const LOOKS = {
-    water: {},
-    gold: { baubleHighlight: .18 },
-    night: { paperColor: '#3e4b6d', paperTexture: .1, paperHighlights: .04, darkest: .12, snowfallColor: '#9aa6c0', snowfallFar: .85, baubleGlow: .3, snowfallAmount: .9 },
-    pencil: { treePencilStrength: 1, treePencilWidth: 2.6, treePencilColor: '#3b3f48', treeStrokePigment: .7, paperTexture: .45, grain: .8 },
-    kraft: { paperColor: '#e6d6ba', paperTexture: .5, paperHighlights: .15, saturation: .72, darkest: .42, snowfallColor: '#fffaf0', grain: .7 },
-    bold: { inkStrength: 3.1, saturation: 1.18, edge: 1, darkest: .35, meltStains: .9, baublePigment: .85 },
-    candy: { paperColor: '#fbf1f3', inkStrength: 1.55, saturation: .85, darkest: .62, snowfallColor: '#ffffff', snowfallAmount: 1, baublePigment: .45 },
+    water: { name: '水彩原色' },
+    snow: { name: '积雪松', hue: [150, .95, .62], speck: [SNOW, 420, [.8, 1.5], 'up'] },
+    gold: { name: '撒金粉', set: { baubleHighlight: .18 }, speck: [GLITTER, 170, [.8, 1.2]] },
+    night: { name: '闪光夜灯', set: { paperColor: '#3e4b6d', paperTexture: .1, paperHighlights: .04, darkest: .12, snowfallColor: '#9aa6c0', snowfallFar: .85, baubleGlow: .3, snowfallAmount: .9 } },
+    frost: { name: '银霜', hue: [212, .28, 1.1], speck: [{ id: 'fr', kind: 13, sc: .4, inks: ['#ffffff', '#c9d3e3', '#aab3c6'], glow: .15 }, 200, [.7, 1.3]] },
+    ice: { name: '冰晶', hue: [192, .85, 1.08], speck: [{ id: 'ic', kind: 13, sc: .48, inks: ['#ffffff', '#bdf0ff', '#e6fbff'], glow: .3 }, 160, [.7, 1.5]] },
+    candy: { name: '糖霜彩粒', hue: [342, .75, 1.06], speck: [{ id: 'sp', kind: 15, sc: .3, inks: ['#ff5a6e', '#ffd23f', '#3fc1ff', '#7ee07f', '#ffffff', '#b98cff'] }, 240, [.8, 1.3]] },
+    firefly: { name: '萤火', hue: [172, .9, .62], speck: [{ id: 'ff', kind: 15, sc: .36, inks: ['#ffe98a', '#fff3b8', '#d6ff8a'], glow: .65 }, 90, [.7, 1.3]] },
+    sequin: { name: '彩虹亮片', speck: [{ id: 'sq', kind: 13, sc: .62, inks: ['#ff5a6e', '#ffb13f', '#ffe14a', '#6fe07f', '#3fc1ff', '#9a7bff', '#ff7fd4'], glow: .35 }, 260, [.7, 1.3]] },
+    berry: { name: '冬青红果', hue: [140, .8, .72], speck: [{ id: 'hb', kind: 15, sc: .42, inks: ['#c8202f', '#d4252f', '#a8141f'] }, 110, [.7, 1.2]] },
   };
-  X.LOOKS = [['water', '原版水彩'], ['gold', '撒金粉'], ['night', '闪光夜灯'], ['pencil', '彩铅手绘'], ['kraft', '牛皮纸'], ['bold', '浓墨重彩'], ['candy', '糖霜粉彩']];
+  X.LOOKS = Object.entries(LOOKS).map(([id, l]) => [id, l.name]);
+  function speck2(B, e, t, P, cam, [k, n, size, how]) {
+    const b = box(t);
+    for (let i = 0; i < n; i++) {
+      const r = onTree(B, t, b, cam, .07, .96, false); if (!r) continue;
+      const x = B.mk(r[0], r[1]); dress(x, k, true); x.sc *= rnd(...size); x.ink2 = x.ink; x.glow = k.glow || 0;
+      x.fixed = true; x.fx = true; x.born = B.clock + Math.random() * .9;
+      const rad = B.radius(x, P);
+      if (how === 'up') { x.point.y += rad * .55; x.point.addScaledVector(r[1], rad * .1); }
+      else { x.point.y -= rad * .2; x.point.addScaledVector(r[1], -rad * .2); }
+      e.list.push(x);
+    }
+  }
   X.effect = fx => {
-    if (fx === X.fx) return;
-    X.fx = fx;
+    if (fx === X.fx || !LOOKS[fx]) return;
+    X.fx = fx; const L = LOOKS[fx];
+    if (L.hue) { [X.hue, X.sat, X.lum] = L.hue; dispatchEvent(new CustomEvent('xmas-hue', { detail: X.hue })); }
+    X.sfx('look');
     cmd((B, e, t, cam, P) => {
       e.list = e.list.filter(x => !x.fx);
-      if (fx === 'gold') speck(B, e, t, P, box(t), cam, 150, GLITTER);
+      if (L.speck) speck2(B, e, t, P, cam, L.speck);
     });
     applyLook();
   };
@@ -197,7 +263,7 @@
   let last = {};
   function applyLook() {
     const s = scene(); if (!s) return;
-    const want = { ...BASE, ...LOOKS[X.fx], ...palette() }, o = {};
+    const want = { ...BASE, ...(LOOKS[X.fx].set || {}), ...palette() }, o = {};
     // (only what changed, so a switch repaints as little as it can)
     for (const k in want) if (last[k] !== want[k]) o[k] = want[k];
     last = want;

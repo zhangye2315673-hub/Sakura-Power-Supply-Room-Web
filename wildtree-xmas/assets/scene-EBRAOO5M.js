@@ -6190,6 +6190,9 @@ float shape(vec2 p, int k, int v, out float m){
     m = so < 0. ? 1. : 0.;
     return min(d, so);
   }
+  if (k == 15){
+    return length(p * vec2(.62, 1.55) + vec2(0., .25)) - .62;
+  }
   if (k == 13){
     vec2 a = abs(p);
     return (pow(a.x, .5) + pow(a.y, .5) - 1.) * .5;
