@@ -335,9 +335,9 @@ const NS=15,SP=60;let W=390,Rd=900,RI=0,RT=0,RH=0;
 const mod=(a,n)=>((a%n)+n)%n;
 for(let i=0;i<NS;i++){const e=document.createElement('button');e.type='button';e.className='ico';ring.append(e);slots.push({e,idx:null})}
 const BTC={'装饰':'#cf8580','树色':'#86ab90','质感':'#d6b779','随机':'#8aa2bf','清空':'#dea4aa'};
-const swOrder=[0,1,2,3,4,5].sort(()=>Math.random()-.5);let swI=0;
+const SWK=[0,3,4,5][Math.floor(Math.random()*4)],SWF=Math.random()<.5;
 function brush(b,n){const sp=document.createElement('span');sp.className='bs';const t=document.createElement('b');t.textContent=n;b.append(sp,t);
- const k=swOrder[swI++%6],flip=Math.random()<.5,rot=(Math.random()*2-1)*4;sp.style.transform=`rotate(${rot.toFixed(1)}deg) scaleX(${flip?-1:1})`;
+ const k=SWK,flip=SWF,rot=(Math.random()*2-1)*2.5;sp.style.transform=`rotate(${rot.toFixed(1)}deg) scaleX(${flip?-1:1})`;
  const i=new Image();i.onload=()=>{const c=document.createElement('canvas');c.width=i.width;c.height=i.height;const g=c.getContext('2d');g.drawImage(i,0,0);g.globalCompositeOperation='multiply';g.fillStyle=BTC[n];g.fillRect(0,0,c.width,c.height);g.globalCompositeOperation='destination-in';g.drawImage(i,0,0);sp.style.backgroundImage=`url(${c.toDataURL()})`};i.src=BR.sw[k]}
 const tabB=TABS.map(([id,n],i)=>{const b=document.createElement('button');b.type='button';b.className='tab';brush(b,n);b.setAttribute('aria-label',n);b.onclick=()=>setTab(i);tabsEl.append(b);return b});
 const act=[['随机',()=>X.random()],['清空',()=>X.clear()]].map(([n,f])=>{const b=document.createElement('button');b.type='button';b.className='tab act';brush(b,n);b.setAttribute('aria-label',n);b.onclick=f;tabsEl.append(b);return b});
