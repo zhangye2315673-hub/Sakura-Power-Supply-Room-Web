@@ -31,7 +31,7 @@ uniform vec3 uSun;      // unit vector toward the sun
 uniform vec4 uWin;      // window on plane x=WALLX : centre y, centre z, half y, half z
 uniform vec2 uMull;     // mullion y, z
 const float WALLX = -3.0;
-uniform int uN7, uN3, uN4, uS110, uS90, uS96, uS64;  // loop bounds as uniforms: keeps D3D/ANGLE from unrolling
+uniform int uN7, uN3, uN4, uS110, uS90, uS96, uS64, uS160;  // loop bounds as uniforms: keeps D3D/ANGLE from unrolling
 const vec3 SUNC = vec3(${SUN_COL.join(',')});
 const float SUNE = ${SUN_E.toFixed(2)};
 
@@ -240,12 +240,13 @@ float hitBook(vec3 o, vec3 d, int i, out vec3 nl){
 const PHOTON_VS = `#version 300 es
 precision highp float; precision highp int;
 ${COMMON}
-uniform int uFrame; uniform float uScaleE;
+uniform int uFrame, uBase; uniform float uScaleE;
 out vec3 vCol;
 void main(){
   gl_PointSize = 1.; gl_Position = vec4(2.,2.,0.,1.); vCol=vec3(0.);
-  uint s = hashu(uint(gl_VertexID)*1973u + uint(uFrame)*9277111u + 7u);
-  int wl = gl_VertexID % 7;
+  int vid = gl_VertexID + uBase;
+  uint s = hashu(uint(vid)*1973u + uint(uFrame)*9277111u + 7u);
+  int wl = vid % 7;
   vec3 L=uSun; vec3 T=normalize(cross(L,vec3(0,1,0))); vec3 B=cross(T,L);
   float r = .62*sqrt(rnd(s)), ph=2.*PI*rnd(s);
   vec3 o = vec3(0.,.52,0.) + L*3. + (T*cos(ph)+B*sin(ph))*r;
@@ -301,11 +302,9 @@ const vec3 RMIN=vec3(-3.,-1.2,-2.2), RMAX=vec3(3.5,4.5,5.);
 
 struct Hit{ float t; vec3 n; int id; float m; };
 
-Hit trace(vec3 o, vec3 d, bool inG){
-  Hit h; h.id=ID_NONE; h.m=0.; h.n=vec3(0,1,0);
-  vec3 iv=sinv(d);
-  if(inG){ h.t=marchInside(o,d); h.id=ID_GLASS; }
-  else {
+// analytic part: room, window, table, books
+Hit traceA(vec3 o, vec3 d){
+  Hit h; h.m=0.; vec3 iv=sinv(d);
   vec3 tw = (mix(RMIN,RMAX,step(0.,d))-o)*iv;
   if(tw.x<tw.y && tw.x<tw.z){ h.t=tw.x; h.n=vec3(-sign(d.x),0,0); h.m=0.; }
   else if(tw.y<tw.z){ h.t=tw.y; h.n=vec3(0,-sign(d.y),0); h.m=1.; }
@@ -316,30 +315,48 @@ Hit trace(vec3 o, vec3 d, bool inG){
     float a=max(max(tn.x,tn.y),tn.z), b=min(min(tf.x,tf.y),tf.z);
     if(a<b && a>0. && a<h.t){ h.t=a; h.id=ID_TABLE; h.n = a==tn.x?vec3(-sign(d.x),0,0): a==tn.y?vec3(0,-sign(d.y),0):vec3(0,0,-sign(d.z)); } }
   for(int i=0;i<uN3;i++){ vec3 nl; float tb=hitBook(o,d,i,nl); if(tb>0. && tb<h.t){ h.t=tb; h.id=ID_BOOK; h.m=float(i); h.n=rotY(nl,BY[i]); } }
-  { float ta=marchApple(o,d,h.t); if(ta>0.){ h.t=ta; h.id=ID_APPLE; vec3 p=o+d*ta-AP; h.m=length(p.xz)<.02&&p.y>.09?1.:0.; } }
-  { float tv=marchShell(o,d,h.t); if(tv>0.){ h.t=tv; h.id=ID_GLASS; h.m=0.; } }
-  }
-  { float m; float tf=marchFlowers(o,d,h.t,m); if(tf>0.){ h.t=tf; h.id=ID_FLOWER; h.m=m; } }
   return h;
 }
-float sdfOf(vec3 p, int id){ return id==ID_GLASS ? shell(p) : id==ID_APPLE ? sdApple(p-AP) : flowers(p).x; }
-vec3 calcN(vec3 p, int id){
-  vec3 n=vec3(0.);
-  for(int k=0;k<uN4;k++){ vec3 e=.5773*(2.*vec3(float(((k+3)>>1)&1),float((k>>1)&1),float(k&1))-1.); n+=e*sdfOf(p+e*.0008,id); }
-  return normalize(n);
+// the one SDF of everything that needs marching (vase, apple, flowers). inG: marching inside glass.
+vec3 mapS(vec3 p, bool inG){
+  vec3 r;
+  if(inG) r=vec3(-shell(p),6.,0.);
+  else {
+    float vb=length(max(abs(p-vec3(0.,.525,0.))-vec3(.37,.535,.37),0.));
+    r=vec3(vb>.03?vb:shell(p),6.,0.);
+    float ad=length(p-AP)-.2;
+    if(ad<r.x){ float a=ad>.03?ad:sdApple(p-AP); if(a<r.x) r=vec3(a,5.,0.); }
+  }
+  float fb=length(max(abs(p-vec3(0.,.935,.06))-vec3(.52,.805,.42),0.));
+  if(fb<r.x){ vec2 f = fb>.03 ? vec2(fb,20.) : flowers(p); if(f.x<r.x) r=vec3(f.x,7.,f.y); }
+  return r;
 }
-bool occluded(vec3 o, vec3 d, float tmax){
+// single marcher; also takes the 4 normal taps inside the same loop so mapS is inlined once
+void marchScene(vec3 o, vec3 d, float tmax, bool inG, bool wantN, out float tH, out vec3 hid, out vec3 nr){
+  tH=-1.; hid=vec3(0.); nr=vec3(0.,1.,0.);
+  float t=0., te=tmax;
+  if(!inG){ vec2 b=boxHit(o,sinv(d),vec3(-.88,-.01,-.38),vec3(.55,1.76,.66)); if(b.x>b.y||b.y<0.) return; t=max(b.x,0.); te=min(b.y,tmax); }
+  else t=.0015;
+  int ph=-1; vec3 hp=o; vec3 acc=vec3(0.);
+  for(int i=0;i<uS160;i++){
+    vec3 e = .5773*(2.*vec3(float(((ph+3)>>1)&1),float((ph>>1)&1),float(ph&1))-1.);
+    vec3 q = ph<0 ? o+d*t : hp+e*.0008;
+    vec3 h = mapS(q,inG);
+    if(ph<0){
+      if(h.x<.0007){ tH=t; hid=h; if(!wantN) return; hp=q; ph=0; }
+      else { t += inG? max(h.x,.0012) : h.x; if(t>te){ if(inG){ tH=te; hid=vec3(0.,6.,0.); } return; } }
+    } else {
+      acc += e*h.x; ph++;
+      if(ph==4){ nr=normalize(acc); return; }
+    }
+  }
+  if(inG && tH<0.){ tH=t; hid=vec3(0.,6.,0.); }
+}
+bool occA(vec3 o, vec3 d, float tmax){
   vec3 iv=sinv(d);
   { vec2 b=boxHit(o,iv,vec3(-2.2,-.12,-1.2),vec3(2.2,0.,1.2)); if(b.x<b.y && b.x>0. && b.x<tmax) return true; }
-  vec3 nl; for(int i=0;i<uN3;i++){ float tb=hitBook(o,d,i,nl); if(tb>0. && tb<tmax) return true; }
-  if(marchApple(o,d,tmax)>0.) return true;
-  if(marchShell(o,d,tmax)>0.) return true;
-  float m; if(marchFlowers(o,d,tmax,m)>0.) return true;
+  for(int i=0;i<uN3;i++){ vec3 nl; float tb=hitBook(o,d,i,nl); if(tb>0. && tb<tmax) return true; }
   return false;
-}
-float sunVis(vec3 p){
-  if(!winLit(p)) return 0.;
-  return occluded(p,uSun,sunT(p)) ? 0. : 1.;
 }
 vec3 caustic(vec2 xz){
   vec2 uv=(xz-vec2(${CAUS_MIN[0].toFixed(2)},${CAUS_MIN[1].toFixed(2)}))/${CAUS_SIZE.toFixed(2)}*${CAUS}.-.5;
@@ -442,47 +459,53 @@ void main(){
   bool inG=false; int diff=0; int wl=-1; float n=1.5;
   float gid=0., gdepth=99.;
   for(int ev=0; ev<14; ev++){
-    Hit h=trace(o,d,inG);
-    vec3 p=o+d*h.t;
-    if(h.id==ID_GLASS || h.id==ID_APPLE || h.id==ID_FLOWER) h.n=calcN(p,h.id);
-    if(ev==0){
-      gid=float(h.id)*32.+h.m; gdepth=h.t;
-      // sunbeam in-scatter (window aperture only)
-      float ts=rnd(s)*h.t; vec3 ps=o+d*ts;
-      if(winLit(ps)){ float g=.35, c=dot(uSun,d); float ph=(1.-g*g)/(4.*PI*pow(1.+g*g-2.*g*c,1.5)); L += SUNC*SUNE*.03*h.t*ph; }
-    }
-    if(h.id==ID_SKY){ L+=thr*sky(d); break; }
-    if(h.id==ID_NONE) break;
-    bool glass = h.id==ID_GLASS;
-    vec3 contrib=vec3(0.); vec3 so=p; bool doSh=false; bool stop=false;
+    Hit h;
+    if(inG){ h.t=1e9; h.id=ID_GLASS; h.m=0.; h.n=vec3(0,1,0); } else h=traceA(o,d);
+    vec3 contrib=vec3(0.), so=o; bool doSh=false, stop=false;
     vec3 nd=d, no=o, nthr=thr;
-    if(glass){
-      if(wl<0){ wl=min(int(rnd(s)*7.),6); n=iorOf(wl); thr*=wlRGB(wl)*7.; nthr=thr; }
-      vec3 N = inG ? -h.n : h.n;
-      float c=-dot(d,N); float F0=pow((n-1.)/(n+1.),2.); float F=F0+(1.-F0)*pow(1.-clamp(c,0.,1.),5.);
-      vec3 rd=refract(d,N,inG?n:1./n);
-      if(!inG){ float gl=pow(max(dot(reflect(d,N),uSun),0.),900.); if(gl>.001){ contrib=thr*SUNC*SUNE*F*gl*140.; so=p+N*.003; doSh=true; } }
-      if(dot(rd,rd)==0. || rnd(s)<F){ nd=reflect(d,N); no=p+N*.0015; }
-      else { nd=rd; no=p-N*.0015; inG=!inG; if(!inG) nthr*=vec3(.96,.985,.975); }
-    } else {
-      Mat m=material(h,p,d);
-      vec3 nn=h.n; vec3 po=p+nn*.0015;
-      float ndl=dot(nn,uSun);
-      float lam=max((ndl+m.wrap)/(1.+m.wrap),0.);
-      if(!inG && ndl>-m.wrap){
-        float sp = ndl>0. ? pow(max(dot(reflect(d,nn),uSun),0.),m.shin)*(m.shin+2.)/(2.*PI)*ndl*m.spec : 0.;
-        contrib = thr*SUNC*SUNE*(m.alb/PI*lam*(1.-m.spec) + sp);
-        so = m.wrap>0. ? p+uSun*.004 : po; doSh=true;
+    for(int pass=0; pass<2; pass++){
+      bool p0 = pass==0;
+      vec3 ro = p0 ? o : so; vec3 rd = p0 ? d : uSun; float tm = p0 ? h.t : sunT(so);
+      if(!p0 && occA(so,uSun,tm)) break;
+      float tH; vec3 hid; vec3 nr;
+      marchScene(ro, rd, tm, p0 && inG, p0, tH, hid, nr);
+      if(!p0){ if(tH<0.) L+=contrib; break; }
+      if(tH>0.){ h.t=tH; h.id=int(hid.y); h.m=hid.z; h.n=nr; }
+      vec3 p=o+d*h.t;
+      if(ev==0){
+        gid=float(h.id)*32.+h.m; gdepth=h.t;
+        float ts=rnd(s)*h.t; vec3 ps=o+d*ts;
+        if(winLit(ps)){ float g=.35, c=dot(uSun,d); float phs=(1.-g*g)/(4.*PI*pow(1.+g*g-2.*g*c,1.5)); L += SUNC*SUNE*.03*h.t*phs; }
       }
-      if(h.id==ID_TABLE && nn.y>.5) L+=thr*m.alb/PI*caustic(p.xz)*(1.-m.spec);
-      if(diff>=uMaxDiff) stop=true;
-      diff++;
-      if(rnd(s)<m.spec){ vec3 r=reflect(d,nn); nd=normalize(r+sphDir(s)*(2./sqrt(m.shin))); if(dot(nd,nn)<0.) nd=r; }
-      else { nd=cosDir(nn,s); nthr=thr*m.alb; }
-      no=po;
+      if(h.id==ID_SKY){ L+=thr*sky(d); stop=true; break; }
+      if(h.id==ID_NONE){ stop=true; break; }
+      if(h.id==ID_GLASS){
+        if(wl<0){ wl=min(int(rnd(s)*7.),6); n=iorOf(wl); thr*=wlRGB(wl)*7.; nthr=thr; }
+        vec3 N = h.n;                       // faces against d both outside and inside
+        float c=-dot(d,N); float F0=pow((n-1.)/(n+1.),2.); float F=F0+(1.-F0)*pow(1.-clamp(c,0.,1.),5.);
+        vec3 rd2=refract(d,N,inG?n:1./n);
+        if(!inG){ float gl=pow(max(dot(reflect(d,N),uSun),0.),900.); if(gl>.001){ contrib=thr*SUNC*SUNE*F*gl*140.; so=p+N*.003; doSh=winLit(so); } }
+        if(dot(rd2,rd2)==0. || rnd(s)<F){ nd=reflect(d,N); no=p+N*.002; }
+        else { nd=rd2; no=p-N*.002; inG=!inG; if(!inG) nthr*=vec3(.96,.985,.975); }
+      } else {
+        Mat m=material(h,p,d);
+        vec3 nn=h.n; vec3 po=p+nn*.002;
+        float ndl=dot(nn,uSun);
+        float lam=max((ndl+m.wrap)/(1.+m.wrap),0.);
+        if(!inG && ndl>-m.wrap){
+          float sp = ndl>0. ? pow(max(dot(reflect(d,nn),uSun),0.),m.shin)*(m.shin+2.)/(2.*PI)*ndl*m.spec : 0.;
+          contrib = thr*SUNC*SUNE*(m.alb/PI*lam*(1.-m.spec) + sp);
+          so = m.wrap>0. ? p+uSun*.004 : po; doSh=winLit(so);
+        }
+        if(h.id==ID_TABLE && nn.y>.5) L+=thr*m.alb/PI*caustic(p.xz)*(1.-m.spec);
+        if(diff>=uMaxDiff) stop=true;
+        diff++;
+        if(rnd(s)<m.spec){ vec3 r=reflect(d,nn); nd=normalize(r+sphDir(s)*(2./sqrt(m.shin))); if(dot(nd,nn)<0.) nd=r; }
+        else { nd=cosDir(nn,s); nthr=thr*m.alb; }
+        no=po;
+      }
+      if(!doSh) break;
     }
-    // one shadow query per event (single call site keeps the shader small)
-    if(doSh && winLit(so) && !occluded(so,uSun,sunT(so))) L+=contrib;
     if(stop) break;
     d=nd; o=no; thr=nthr;
   }
@@ -603,7 +626,7 @@ function loop(now){
   const dt=Math.min(.1,(now-last)/1000); last=now; fps=fps*.93+(1/Math.max(dt,1e-3))*.07;
   if(st.anim){ st.t+=dt; st.sunAz=-2.88+Math.sin(st.t*.35)*.45; st.sunEl=.68+Math.sin(st.t*.23)*.18; dirty=causDirty=true; }
   const L=sunDir(), win=winFor(L);
-  const setCommon=u=>{ gl.uniform1i(u.uN7,7); gl.uniform1i(u.uN3,3); gl.uniform1i(u.uN4,4); gl.uniform1i(u.uS110,110); gl.uniform1i(u.uS90,90); gl.uniform1i(u.uS96,96); gl.uniform1i(u.uS64,64); gl.uniform3fv(u.uSun,L); gl.uniform4f(u.uWin,win.yc,win.zc,1.35,1.45); gl.uniform2f(u.uMull,win.yc+.55,win.zc+.48); };
+  const setCommon=u=>{ gl.uniform1i(u.uN7,7); gl.uniform1i(u.uN3,3); gl.uniform1i(u.uN4,4); gl.uniform1i(u.uS110,110); gl.uniform1i(u.uS90,90); gl.uniform1i(u.uS96,96); gl.uniform1i(u.uS64,64); gl.uniform1i(u.uS160,160); gl.uniform3fv(u.uSun,L); gl.uniform4f(u.uWin,win.yc,win.zc,1.35,1.45); gl.uniform2f(u.uMull,win.yc+.55,win.zc+.48); };
   if(dirty){ n=0; dirty=false; }
   gl.disable(gl.DEPTH_TEST);
 
@@ -622,7 +645,7 @@ function loop(now){
     gl.useProgram(P_ph.p); setCommon(P_ph.u);
     const R=.62, texel=(CAUS_SIZE/CAUS)**2;
     gl.uniform1i(P_ph.u.uFrame,frame); gl.uniform1f(P_ph.u.uScaleE, Math.PI*R*R*SUN_E/PHOTONS/texel);
-    gl.drawArrays(gl.POINTS,0,PHOTONS); gl.disable(gl.BLEND); causW+=1;
+    for(let k=0;k<4;k++){ gl.uniform1i(P_ph.u.uBase,k*PHOTONS/4); gl.drawArrays(gl.POINTS,0,PHOTONS/4); gl.flush(); } gl.disable(gl.BLEND); causW+=1;
   }
 
   // ---- path trace one sample per pixel
@@ -637,7 +660,7 @@ function loop(now){
     gl.uniform1i(P_tr.u.uFrame,frame); gl.uniform1i(P_tr.u.uMaxDiff,maxDiff);
     gl.uniform3fv(P_tr.u.uCamPos,c.pos); gl.uniform3fv(P_tr.u.uCamF,c.f); gl.uniform3fv(P_tr.u.uCamR,c.r); gl.uniform3fv(P_tr.u.uCamU,c.u);
     gl.uniform1f(P_tr.u.uTanF,Math.tan(18*Math.PI/180));
-    gl.drawArrays(gl.TRIANGLES,0,3); ping=dst; n++;
+    gl.enable(gl.SCISSOR_TEST); for(let k=0;k<4;k++){ gl.scissor(0,k*H/4,W,H/4); gl.drawArrays(gl.TRIANGLES,0,3); gl.flush(); } gl.disable(gl.SCISSOR_TEST); ping=dst; n++;
   }
 
   // ---- display, integer-scaled pixels
@@ -661,7 +684,7 @@ const t0=performance.now();
 function boot(){
   const all=[P_ph,P_tr,P_ds,P_dec];
   if(!all.every(ready)){ hud.textContent='编译着色器… '+((performance.now()-t0)/1000).toFixed(1)+'s'; requestAnimationFrame(boot); return; }
-  all.forEach(finish); last=performance.now(); requestAnimationFrame(loop);
+  all.forEach(finish); window.__compile=performance.now()-t0; console.log("compile ms",window.__compile); last=performance.now(); requestAnimationFrame(loop);
 }
 hud.textContent='编译着色器…';
 requestAnimationFrame(()=>requestAnimationFrame(boot));
