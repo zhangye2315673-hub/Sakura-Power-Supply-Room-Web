@@ -31,7 +31,7 @@ uniform vec3 uSun;      // unit vector toward the sun
 uniform vec4 uWin;      // window on plane x=WALLX : centre y, centre z, half y, half z
 uniform vec2 uMull;     // mullion y, z
 const float WALLX = -3.0;
-uniform int uN7, uN3, uN4, uS110, uS90, uS96, uS64, uS160;  // loop bounds as uniforms: keeps D3D/ANGLE from unrolling
+uniform int uN7, uN3, uN4, uS110, uS90, uS96, uS64, uS160, uE10, uE14, uP2;  // loop bounds as uniforms: keeps D3D/ANGLE from unrolling
 const vec3 SUNC = vec3(${SUN_COL.join(',')});
 const float SUNE = ${SUN_E.toFixed(2)};
 
@@ -123,9 +123,10 @@ bool winLit(vec3 p){
 float sunT(vec3 p){ return (WALLX-p.x)/uSun.x; }
 
 /* ---------------- books (3 boxes, yaw rotated) */
-const vec3 BC[3] = vec3[3](vec3(.98,.065,-.52), vec3(.93,.175,-.49), vec3(1.0,.26,-.50));
-const vec3 BH[3] = vec3[3](vec3(.36,.065,.26), vec3(.31,.045,.22), vec3(.27,.04,.20));
-const float BY[3] = float[3](.15,-.13,.32);
+// no const arrays here: D3D11's shader compiler crashed on them (dynamic index + out param)
+vec3 bookC(int i){ return i==0?vec3(.98,.065,-.52): i==1?vec3(.93,.175,-.49): vec3(1.0,.26,-.50); }
+vec3 bookH(int i){ return i==0?vec3(.36,.065,.26): i==1?vec3(.31,.045,.22): vec3(.27,.04,.20); }
+float bookY(int i){ return i==0?.15: i==1?-.13: .32; }
 vec3 rotY(vec3 v, float a){ float c=cos(a),s=sin(a); return vec3(c*v.x+s*v.z, v.y, -s*v.x+c*v.z); }
 
 /* ---------------- apple */
@@ -142,12 +143,12 @@ float sdApple(vec3 q){
 }
 
 /* ---------------- flowers */
-const vec4 FH[7] = vec4[7](
-  vec4(-.04,1.42,.07,.13), vec4(.24,1.29,.11,.14), vec4(-.28,1.28,.12,.12),
-  vec4(.07,1.23,.28,.10), vec4(-.10,1.60,-.12,.10), vec4(.31,1.54,-.09,.105), vec4(-.34,1.54,-.05,.09));
-const int FT[7] = int[7](0,0,1,0,3,1,2);
+// flower heads as functions, not const arrays (D3D11 compiler crash)
+vec4 fh(int i){ return i==0?vec4(-.04,1.42,.07,.13): i==1?vec4(.24,1.29,.11,.14): i==2?vec4(-.28,1.28,.12,.12):
+  i==3?vec4(.07,1.23,.28,.10): i==4?vec4(-.10,1.60,-.12,.10): i==5?vec4(.31,1.54,-.09,.105): vec4(-.34,1.54,-.05,.09); }
+int ft(int i){ return (i==2||i==5)?1: i==4?3: i==6?2: 0; }
 float sdCap(vec3 p, vec3 a, vec3 b, float r){ vec3 pa=p-a, ba=b-a; float h=clamp(dot(pa,ba)/dot(ba,ba),0.,1.); return length(pa-ba*h)-r; }
-vec3 faceAxis(int i){ vec3 c=FH[i].xyz; return normalize(normalize(c-vec3(0.,.85,0.))+vec3(0.,.1,.7)); }
+vec3 faceAxis(int i){ vec3 c=fh(i).xyz; return normalize(normalize(c-vec3(0.,.85,0.))+vec3(0.,.1,.7)); }
 float sdE3(vec3 p, vec3 r){ float k0=length(p/r), k1=length(p/(r*r)); return k0*(k0-1.)/max(k1,1e-5); }
 float leaf(vec3 p, vec3 c, vec3 A){
   vec3 N0 = normalize(vec3(0,1,0)-A*A.y); vec3 B=cross(A,N0);
@@ -156,7 +157,7 @@ float leaf(vec3 p, vec3 c, vec3 A){
   return sdE3(l, vec3(.15,.012,.055))*.7;
 }
 float headSDF(int i, vec3 q, float R){
-  int t = FT[i];
+  int t = ft(i);
   if(t==0){
     float r=length(q);
     float d = smax(r-R, q.y-.5*R, .3*R);
@@ -188,7 +189,7 @@ float headSDF(int i, vec3 q, float R){
 vec2 flowers(vec3 p){
   vec2 res = vec2(1e9, 20.);
   for(int i=0;i<uN7;i++){
-    vec3 c=FH[i].xyz; float R=FH[i].w;
+    vec3 c=fh(i).xyz; float R=fh(i).w;
     vec3 nk = vec3(c.x*.15,1.0,c.z*.15), bs=vec3(c.x*.3,.14,c.z*.3);
     float st = min(sdCap(p,c-vec3(0,R*.5,0),nk,.011), sdCap(p,nk,bs,.011));
     if(st<res.x) res=vec2(st,20.);
@@ -197,7 +198,7 @@ vec2 flowers(vec3 p){
     if(bd < res.x){
       float d = headSDF(i,q,R);
       float m = float(i);
-      if(FT[i]==1){ vec3 n=faceAxis(i); if(length(q-n*.02*R)-.27*R<0.01) m=10.+float(i); }
+      if(ft(i)==1){ vec3 n=faceAxis(i); if(length(q-n*.02*R)-.27*R<0.01) m=10.+float(i); }
       if(d<res.x) res=vec2(d,m);
     }
   }
@@ -225,26 +226,31 @@ float marchApple(vec3 o, vec3 d, float tmax){
   for(int i=0;i<uS64;i++){ float s=sdApple(o+d*t-AP); if(s<.0006) return t; t+=s; if(t>te) break; }
   return -1.;
 }
-float hitBook(vec3 o, vec3 d, int i, out vec3 nl){
-  vec3 lo=rotY(o-BC[i],-BY[i]), ld=rotY(d,-BY[i]);
+// returns (t, local normal); t<0 = miss. No out params (D3D11 compiler crashed on the old version)
+vec4 hitBook(vec3 o, vec3 d, int i){
+  float by=bookY(i); vec3 bh=bookH(i);
+  vec3 lo=rotY(o-bookC(i),-by), ld=rotY(d,-by);
   vec3 iv=sinv(ld);
-  vec3 t0=(-BH[i]-lo)*iv, t1=(BH[i]-lo)*iv; vec3 tn=min(t0,t1), tf=max(t0,t1);
+  vec3 t0=(-bh-lo)*iv, t1=(bh-lo)*iv; vec3 tn=min(t0,t1), tf=max(t0,t1);
   float a=max(max(tn.x,tn.y),tn.z), b=min(min(tf.x,tf.y),tf.z);
-  if(a>b || b<0. || a<0.) return -1.;
-  nl = a==tn.x? vec3(-sign(ld.x),0,0) : a==tn.y? vec3(0,-sign(ld.y),0) : vec3(0,0,-sign(ld.z));
-  return a;
+  vec3 sx=vec3(ld.x<0.?1.:-1., ld.y<0.?1.:-1., ld.z<0.?1.:-1.);
+  vec3 nl = tn.x>=a ? vec3(sx.x,0.,0.) : tn.y>=a ? vec3(0.,sx.y,0.) : vec3(0.,0.,sx.z);
+  return vec4((a>b || b<0. || a<0.) ? -1. : a, nl);
 }
 `;
 
 /* ---------------------------------------------------------------- photon pass */
-const PHOTON_VS = `#version 300 es
+// photons are traced in a fragment shader (one pixel = one photon); D3D11 could not compile this as a vertex shader
+const PW=400, PHN=300; // PW*PHN = PHOTONS
+const PHOTON_GEN = `#version 300 es
 precision highp float; precision highp int;
 ${COMMON}
-uniform int uFrame, uBase; uniform float uScaleE;
-out vec3 vCol;
+#define PW ${PW}
+uniform int uFrame;
+out vec4 oP;
 void main(){
-  gl_PointSize = 1.; gl_Position = vec4(2.,2.,0.,1.); vCol=vec3(0.);
-  int vid = gl_VertexID + uBase;
+  oP=vec4(0.);
+  int vid = int(gl_FragCoord.y)*PW + int(gl_FragCoord.x);
   uint s = hashu(uint(vid)*1973u + uint(uFrame)*9277111u + 7u);
   int wl = vid % 7;
   vec3 L=uSun; vec3 T=normalize(cross(L,vec3(0,1,0))); vec3 B=cross(T,L);
@@ -253,10 +259,10 @@ void main(){
   vec3 d = -L;
   if(!winLit(o)) return;
   // occluded by flower heads first?
-  for(int i=0;i<uN7;i++){ vec3 q=o-FH[i].xyz; float b=dot(q,d), c=dot(q,q)-FH[i].w*FH[i].w*.7; if(c<0. || (b<0. && b*b>c)) { float th=-b-sqrt(max(b*b-c,0.)); if(th>0. && th<3.2) return; } }
+  for(int i=0;i<uN7;i++){ vec3 q=o-fh(i).xyz; float b=dot(q,d), c=dot(q,q)-fh(i).w*fh(i).w*.7; if(c<0. || (b<0. && b*b>c)) { float th=-b-sqrt(max(b*b-c,0.)); if(th>0. && th<3.2) return; } }
   float n = iorOf(wl);
   bool inG=false, touched=false;
-  for(int ev=0; ev<10; ev++){
+  for(int ev=0; ev<uE10; ev++){
     float t = inG ? marchInside(o,d) : marchShell(o,d,8.);
     if(t<0.) break;
     vec3 p=o+d*t; vec3 G=shellN(p); vec3 N=inG?-G:G; touched=true;
@@ -270,14 +276,25 @@ void main(){
   if(abs(h.x)>2.2 || abs(h.z)>1.2) return;
   // blocked by apple / books
   { vec3 q=o-AP; float b=dot(q,d), c=dot(q,q)-.0196; if(b*b-c>0. && -b>0. && -b<t) return; }
-  vec3 nl; for(int i=0;i<uN3;i++){ float tb=hitBook(o,d,i,nl); if(tb>0. && tb<t) return; }
+  bool blk=false; for(int i=0;i<uN3;i++){ float tb=hitBook(o,d,i).x; if(tb>0. && tb<t) blk=true; } if(blk) return;
   vec2 uv=(h.xz-vec2(${CAUS_MIN[0].toFixed(2)},${CAUS_MIN[1].toFixed(2)}))/${CAUS_SIZE.toFixed(2)};
   if(any(lessThan(uv,vec2(0.))) || any(greaterThan(uv,vec2(1.)))) return;
-  gl_Position=vec4(uv*2.-1.,0.,1.);
-  vCol = wlRGB(wl)*7.*SUNC*uScaleE;
+  oP=vec4(uv*2.-1., float(wl), 1.);
+}`;
+const PHOTON_VS = `#version 300 es
+precision highp float; precision highp int;
+uniform sampler2D uPh;
+flat out int vW;
+void main(){
+  vec4 p = texelFetch(uPh, ivec2(gl_VertexID % ${PW}, gl_VertexID / ${PW}), 0);
+  vW = int(p.z+.5); gl_PointSize = 1.;
+  gl_Position = p.w>.5 ? vec4(p.xy,0.,1.) : vec4(2.,2.,0.,1.);
 }`;
 const PHOTON_FS = `#version 300 es
-precision highp float; in vec3 vCol; out vec4 o; void main(){ o=vec4(vCol,1.); }`;
+precision highp float; precision highp int;
+${COMMON}
+uniform float uScaleE; flat in int vW; out vec4 o;
+void main(){ o=vec4(wlRGB(vW)*7.*SUNC*uScaleE,1.); }`;
 
 /* ---------------------------------------------------------------- path tracer */
 const FS_VS = `#version 300 es
@@ -306,15 +323,16 @@ struct Hit{ float t; vec3 n; int id; float m; };
 Hit traceA(vec3 o, vec3 d){
   Hit h; h.m=0.; vec3 iv=sinv(d);
   vec3 tw = (mix(RMIN,RMAX,step(0.,d))-o)*iv;
-  if(tw.x<tw.y && tw.x<tw.z){ h.t=tw.x; h.n=vec3(-sign(d.x),0,0); h.m=0.; }
-  else if(tw.y<tw.z){ h.t=tw.y; h.n=vec3(0,-sign(d.y),0); h.m=1.; }
-  else { h.t=tw.z; h.n=vec3(0,0,-sign(d.z)); h.m=2.; }
+  vec3 sx=vec3(d.x<0.?1.:-1., d.y<0.?1.:-1., d.z<0.?1.:-1.);
+  h.t=min(min(tw.x,tw.y),tw.z);
+  h.n = tw.x<=h.t ? vec3(sx.x,0.,0.) : tw.y<=h.t ? vec3(0.,sx.y,0.) : vec3(0.,0.,sx.z);
+  h.m = tw.x<=h.t ? 0. : tw.y<=h.t ? 1. : 2.;
   h.id=ID_ROOM;
   if(h.m==0. && d.x<0.){ vec3 p=o+d*h.t; if(abs(p.y-uWin.x)<uWin.z && abs(p.z-uWin.y)<uWin.w && abs(p.y-uMull.x)>.04 && abs(p.z-uMull.y)>.04) h.id=ID_SKY; }
   { vec3 t0=(vec3(-2.2,-.12,-1.2)-o)*iv, t1=(vec3(2.2,0.,1.2)-o)*iv; vec3 tn=min(t0,t1), tf=max(t0,t1);
     float a=max(max(tn.x,tn.y),tn.z), b=min(min(tf.x,tf.y),tf.z);
-    if(a<b && a>0. && a<h.t){ h.t=a; h.id=ID_TABLE; h.n = a==tn.x?vec3(-sign(d.x),0,0): a==tn.y?vec3(0,-sign(d.y),0):vec3(0,0,-sign(d.z)); } }
-  for(int i=0;i<uN3;i++){ vec3 nl; float tb=hitBook(o,d,i,nl); if(tb>0. && tb<h.t){ h.t=tb; h.id=ID_BOOK; h.m=float(i); h.n=rotY(nl,BY[i]); } }
+    if(a<b && a>0. && a<h.t){ h.t=a; h.id=ID_TABLE; h.n = tn.x>=a?vec3(sx.x,0.,0.): tn.y>=a?vec3(0.,sx.y,0.):vec3(0.,0.,sx.z); } }
+  for(int i=0;i<uN3;i++){ vec4 hb=hitBook(o,d,i); if(hb.x>0. && hb.x<h.t){ h.t=hb.x; h.id=ID_BOOK; h.m=float(i); h.n=rotY(hb.yzw,bookY(i)); } }
   return h;
 }
 // the one SDF of everything that needs marching (vase, apple, flowers). inG: marching inside glass.
@@ -332,30 +350,33 @@ vec3 mapS(vec3 p, bool inG){
   return r;
 }
 // single marcher; also takes the 4 normal taps inside the same loop so mapS is inlined once
-void marchScene(vec3 o, vec3 d, float tmax, bool inG, bool wantN, out float tH, out vec3 hid, out vec3 nr){
-  tH=-1.; hid=vec3(0.); nr=vec3(0.,1.,0.);
-  float t=0., te=tmax;
-  if(!inG){ vec2 b=boxHit(o,sinv(d),vec3(-.88,-.01,-.38),vec3(.55,1.76,.66)); if(b.x>b.y||b.y<0.) return; t=max(b.x,0.); te=min(b.y,tmax); }
+struct MS{ float t; vec3 hid; vec3 nr; };
+MS marchScene(vec3 o, vec3 d, float tmax, bool inG, bool wantN){
+  MS r; r.t=-1.; r.hid=vec3(0.); r.nr=vec3(0.,1.,0.);
+  float t=0., te=tmax; bool go=true;
+  if(!inG){ vec2 b=boxHit(o,sinv(d),vec3(-.88,-.01,-.38),vec3(.55,1.76,.66)); if(b.x>b.y||b.y<0.) go=false; t=max(b.x,0.); te=min(b.y,tmax); }
   else t=.0015;
   int ph=-1; vec3 hp=o; vec3 acc=vec3(0.);
   for(int i=0;i<uS160;i++){
+    if(!go) break;
     vec3 e = .5773*(2.*vec3(float(((ph+3)>>1)&1),float((ph>>1)&1),float(ph&1))-1.);
     vec3 q = ph<0 ? o+d*t : hp+e*.0008;
     vec3 h = mapS(q,inG);
     if(ph<0){
-      if(h.x<.0007){ tH=t; hid=h; if(!wantN) return; hp=q; ph=0; }
-      else { t += inG? max(h.x,.0012) : h.x; if(t>te){ if(inG){ tH=te; hid=vec3(0.,6.,0.); } return; } }
+      if(h.x<.0007){ r.t=t; r.hid=h; hp=q; ph=0; if(!wantN) go=false; }
+      else { t += inG? max(h.x,.0012) : h.x; if(t>te){ if(inG){ r.t=te; r.hid=vec3(0.,6.,0.); } go=false; } }
     } else {
       acc += e*h.x; ph++;
-      if(ph==4){ nr=normalize(acc); return; }
+      if(ph==4){ r.nr=normalize(acc); go=false; }
     }
   }
-  if(inG && tH<0.){ tH=t; hid=vec3(0.,6.,0.); }
+  if(inG && r.t<0.){ r.t=t; r.hid=vec3(0.,6.,0.); }
+  return r;
 }
 bool occA(vec3 o, vec3 d, float tmax){
   vec3 iv=sinv(d);
   { vec2 b=boxHit(o,iv,vec3(-2.2,-.12,-1.2),vec3(2.2,0.,1.2)); if(b.x<b.y && b.x>0. && b.x<tmax) return true; }
-  for(int i=0;i<uN3;i++){ vec3 nl; float tb=hitBook(o,d,i,nl); if(tb>0. && tb<tmax) return true; }
+  bool blk=false; for(int i=0;i<uN3;i++){ float tb=hitBook(o,d,i).x; if(tb>0. && tb<tmax) blk=true; } if(blk) return true;
   return false;
 }
 vec3 caustic(vec2 xz){
@@ -400,7 +421,7 @@ Mat material(Hit h, vec3 p, vec3 d){
     m.alb = h.n.y>.5 ? woodCol(p.xz,1.) : woodCol(p.xz+p.y*3.,1.)*.7;
     m.spec=.07; m.shin=60.;
   } else if(h.id==ID_BOOK){
-    int i=int(h.m); vec3 l=rotY(p-BC[i],-BY[i]); vec3 nl=rotY(h.n,-BY[i]); vec3 hb=BH[i];
+    int i=int(h.m); vec3 l=rotY(p-bookC(i),-bookY(i)); vec3 nl=rotY(h.n,-bookY(i)); vec3 hb=bookH(i);
     vec3 cov = i==0?vec3(.32,.06,.05): i==1?vec3(.07,.20,.13): vec3(.30,.18,.08);
     float leather = .85+.3*floor(n2(l.xz*40.+l.y*30.)*3.)/3.;
     m.alb = cov*leather; m.spec=.08; m.shin=30.;
@@ -429,13 +450,13 @@ Mat material(Hit h, vec3 p, vec3 d){
   } else if(h.id==ID_FLOWER){
     int i=int(h.m);
     if(h.m>=20.){ m.alb=vec3(.10,.26,.06); m.wrap=.4; m.spec=.04; }
-    else if(h.m>=10.){ m.alb=vec3(.62,.38,.04); vec3 q=p-FH[i-10].xyz; if(fract(dot(q,vec3(80.,61.,73.)))<.3) m.alb*=.6; }
+    else if(h.m>=10.){ m.alb=vec3(.62,.38,.04); vec3 q=p-fh(i-10).xyz; if(fract(dot(q,vec3(80.,61.,73.)))<.3) m.alb*=.6; }
     else {
       vec3 col = i==0?vec3(.55,.03,.06): i==1?vec3(.86,.38,.48): i==2?vec3(.88,.86,.80): i==3?vec3(.92,.70,.10):
                  i==4?vec3(.14,.22,.75): i==5?vec3(.95,.80,.25): vec3(.85,.30,.42);
-      vec3 q=p-FH[i].xyz; float R=FH[i].w;
+      vec3 q=p-fh(i).xyz; float R=fh(i).w;
       float a=atan(q.z,q.x), r=length(q)/R;
-      float pat = FT[i]==0 ? fract(a/(2.*PI)*5.+r*1.6) : FT[i]==3 ? fract(dot(q,vec3(70.,50.,60.))) : fract(r*1.5);
+      float pat = ft(i)==0 ? fract(a/(2.*PI)*5.+r*1.6) : ft(i)==3 ? fract(dot(q,vec3(70.,50.,60.))) : fract(r*1.5);
       m.alb = col*(.75+.35*step(.25,pat));
       m.wrap=.5;
     }
@@ -458,17 +479,16 @@ void main(){
   vec3 L=vec3(0.), thr=vec3(1.);
   bool inG=false; int diff=0; int wl=-1; float n=1.5;
   float gid=0., gdepth=99.;
-  for(int ev=0; ev<14; ev++){
+  for(int ev=0; ev<uE14; ev++){
     Hit h;
     if(inG){ h.t=1e9; h.id=ID_GLASS; h.m=0.; h.n=vec3(0,1,0); } else h=traceA(o,d);
     vec3 contrib=vec3(0.), so=o; bool doSh=false, stop=false;
     vec3 nd=d, no=o, nthr=thr;
-    for(int pass=0; pass<2; pass++){
+    for(int pass=0; pass<uP2; pass++){
       bool p0 = pass==0;
       vec3 ro = p0 ? o : so; vec3 rd = p0 ? d : uSun; float tm = p0 ? h.t : sunT(so);
       if(!p0 && occA(so,uSun,tm)) break;
-      float tH; vec3 hid; vec3 nr;
-      marchScene(ro, rd, tm, p0 && inG, p0, tH, hid, nr);
+      MS ms=marchScene(ro, rd, tm, p0 && inG, p0); float tH=ms.t; vec3 hid=ms.hid; vec3 nr=ms.nr;
       if(!p0){ if(tH<0.) L+=contrib; break; }
       if(tH>0.){ h.t=tH; h.id=int(hid.y); h.m=hid.z; h.n=nr; }
       vec3 p=o+d*h.t;
@@ -579,17 +599,20 @@ function fbo(...ts){ const f=gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAME
   gl.drawBuffers(ts.map((_,i)=>gl.COLOR_ATTACHMENT0+i));
   if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE) fail('Framebuffer 不完整'); return f; }
 
-const P_ph=prog(PHOTON_VS,PHOTON_FS), P_tr=prog(FS_VS,TRACE_FS), P_ds=prog(FS_VS,DISP_FS);
+// programs are compiled one after another (compiling them all at once lost the context on Windows/D3D11)
+const SRC=[[FS_VS,DISP_FS],[PHOTON_VS,PHOTON_FS],[FS_VS,PHOTON_GEN],[FS_VS,TRACE_FS]];
+let P_ds=null, P_ph=null, P_pg=null, P_tr=null;
 const P_dec=prog(FS_VS,`#version 300 es
 precision highp float; out vec4 o; void main(){ o=vec4(0.); }`);
 const accT=[tex(W,H,gl.RGBA32F),tex(W,H,gl.RGBA32F)], gT=tex(W,H,gl.RGBA16F), causT=tex(CAUS,CAUS,CFMT);
-const trF=[fbo(accT[0],gT),fbo(accT[1],gT)], causF=fbo(causT);
+const phT=tex(PW,PHN,gl.RGBA32F);
+const trF=[fbo(accT[0],gT),fbo(accT[1],gT)], causF=fbo(causT), phF=fbo(phT);
 const vao=gl.createVertexArray(); gl.bindVertexArray(vao);
 
 /* ---------------------------------------------------------------- state */
 const st={yaw:.22,pitch:.27,dist:3.55,sunAz:-2.88,sunEl:.68,anim:false,t:0};
 let n=0, causW=0, frame=0, ping=0, dirty=true, causDirty=true;
-const QCAP=+new URLSearchParams(location.search).get("cap")||0;
+const QCAP=+new URLSearchParams(location.search).get("cap")||0, DBG=new URLSearchParams(location.search).get("dbg")||'';
 const CAP_TRACE=QCAP||2048, CAP_CAUS=QCAP||(floatBlend?1500:40);
 function sunDir(){ const c=Math.cos(st.sunEl); return [c*Math.cos(st.sunAz), Math.sin(st.sunEl), c*Math.sin(st.sunAz)]; }
 function winFor(L){ // place window on wall x=-3 so the beam frames the still life
@@ -626,7 +649,7 @@ function loop(now){
   const dt=Math.min(.1,(now-last)/1000); last=now; fps=fps*.93+(1/Math.max(dt,1e-3))*.07;
   if(st.anim){ st.t+=dt; st.sunAz=-2.88+Math.sin(st.t*.35)*.45; st.sunEl=.68+Math.sin(st.t*.23)*.18; dirty=causDirty=true; }
   const L=sunDir(), win=winFor(L);
-  const setCommon=u=>{ gl.uniform1i(u.uN7,7); gl.uniform1i(u.uN3,3); gl.uniform1i(u.uN4,4); gl.uniform1i(u.uS110,110); gl.uniform1i(u.uS90,90); gl.uniform1i(u.uS96,96); gl.uniform1i(u.uS64,64); gl.uniform1i(u.uS160,160); gl.uniform3fv(u.uSun,L); gl.uniform4f(u.uWin,win.yc,win.zc,1.35,1.45); gl.uniform2f(u.uMull,win.yc+.55,win.zc+.48); };
+  const setCommon=u=>{ gl.uniform1i(u.uN7,7); gl.uniform1i(u.uN3,3); gl.uniform1i(u.uN4,4); gl.uniform1i(u.uS110,110); gl.uniform1i(u.uS90,90); gl.uniform1i(u.uS96,96); gl.uniform1i(u.uS64,64); gl.uniform1i(u.uS160,160); gl.uniform1i(u.uE10,10); gl.uniform1i(u.uE14,14); gl.uniform1i(u.uP2,2); gl.uniform3fv(u.uSun,L); gl.uniform4f(u.uWin,win.yc,win.zc,1.35,1.45); gl.uniform2f(u.uMull,win.yc+.55,win.zc+.48); };
   if(dirty){ n=0; dirty=false; }
   gl.disable(gl.DEPTH_TEST);
 
@@ -639,17 +662,21 @@ function loop(now){
     } else { gl.bindFramebuffer(gl.FRAMEBUFFER,causF); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT); causW=0; }
     causDirty=false;
   }
-  if(causW<CAP_CAUS || st.anim){
+  if(DBG!=='tr' && DBG!=='none' && (causW<CAP_CAUS || st.anim)){
+    gl.bindFramebuffer(gl.FRAMEBUFFER,phF); gl.viewport(0,0,PW,PHN);
+    gl.useProgram(P_pg.p); setCommon(P_pg.u); gl.uniform1i(P_pg.u.uFrame,frame);
+    gl.drawArrays(gl.TRIANGLES,0,3); gl.flush();
     gl.bindFramebuffer(gl.FRAMEBUFFER,causF); gl.viewport(0,0,CAUS,CAUS);
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE);
     gl.useProgram(P_ph.p); setCommon(P_ph.u);
     const R=.62, texel=(CAUS_SIZE/CAUS)**2;
-    gl.uniform1i(P_ph.u.uFrame,frame); gl.uniform1f(P_ph.u.uScaleE, Math.PI*R*R*SUN_E/PHOTONS/texel);
-    for(let k=0;k<4;k++){ gl.uniform1i(P_ph.u.uBase,k*PHOTONS/4); gl.drawArrays(gl.POINTS,0,PHOTONS/4); gl.flush(); } gl.disable(gl.BLEND); causW+=1;
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,phT); gl.uniform1i(P_ph.u.uPh,0);
+    gl.uniform1f(P_ph.u.uScaleE, Math.PI*R*R*SUN_E/PHOTONS/texel);
+    gl.drawArrays(gl.POINTS,0,PHOTONS); gl.disable(gl.BLEND); causW+=1;
   }
 
   // ---- path trace one sample per pixel
-  if(n<CAP_TRACE){
+  if(DBG!=='pg' && DBG!=='none' && n<CAP_TRACE){
     const c=cam(), dst=1-ping;
     gl.bindFramebuffer(gl.FRAMEBUFFER,trF[dst]); gl.viewport(0,0,W,H);
     gl.useProgram(P_tr.p); setCommon(P_tr.u);
@@ -675,16 +702,26 @@ function loop(now){
   // adaptive bounce depth keeps interaction fluid on slow GPUs
   if(n<CAP_TRACE && n>8){ if(fps<45) slow++; else slow=Math.max(0,slow-1); if(slow>40&&maxDiff>2){maxDiff=2;slow=0;} }
   frame++;
-  hud.textContent=`${fps.toFixed(0)} fps · ${n>=CAP_TRACE?'收敛':n+' spp'} · 光子 ${(Math.round(causW)*PHOTONS/1e6).toFixed(1)}M`;
+  if(frame%120==0) console.log("HUD",fps.toFixed(0),n,causW); hud.textContent=`${fps.toFixed(0)} fps · ${n>=CAP_TRACE?'收敛':n+' spp'} · 光子 ${(Math.round(causW)*PHOTONS/1e6).toFixed(1)}M`;
   window.__stats={fps,n,causW,frame};
   requestAnimationFrame(loop);
 }
 cv.addEventListener('webglcontextlost',e=>{ e.preventDefault(); fail('显卡上下文丢失（GPU 超时或驱动重置）。请刷新页面重试。'); });
 const t0=performance.now();
+let bi=0, cur=null;
 function boot(){
-  const all=[P_ph,P_tr,P_ds,P_dec];
-  if(!all.every(ready)){ hud.textContent='编译着色器… '+((performance.now()-t0)/1000).toFixed(1)+'s'; requestAnimationFrame(boot); return; }
-  all.forEach(finish); window.__compile=performance.now()-t0; console.log("compile ms",window.__compile); last=performance.now(); requestAnimationFrame(loop);
+  if(cur && !ready(cur)){ hud.textContent='编译着色器 '+(bi+1)+'/4… '+((performance.now()-t0)/1000).toFixed(1)+'s'; requestAnimationFrame(boot); return; }
+  if(cur){ finish(cur);
+    // warm-up draw into a 1x1 viewport so D3D builds the real executable now, one program at a time
+    gl.useProgram(cur.p); gl.bindFramebuffer(gl.FRAMEBUFFER, bi===3?trF[0]:bi===2?phF:causF); gl.viewport(0,0,1,1);
+    if(bi===3){ gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,causT); gl.uniform1i(cur.u.uCaus,0); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D,accT[1]); gl.uniform1i(cur.u.uPrev,1); }
+    if(bi!==1 && bi!==0) gl.drawArrays(gl.TRIANGLES,0,3);
+    gl.finish();
+    [()=>P_ds=cur,()=>P_ph=cur,()=>P_pg=cur,()=>P_tr=cur][bi](); bi++; cur=null;
+    if(gl.isContextLost()) return;
+  }
+  if(bi<4){ cur=prog(SRC[bi][0],SRC[bi][1]); hud.textContent='编译着色器 '+(bi+1)+'/4…'; setTimeout(()=>requestAnimationFrame(boot),30); return; }
+  finish(P_dec); window.__compile=performance.now()-t0; console.log("compile ms",window.__compile); last=performance.now(); requestAnimationFrame(loop);
 }
 hud.textContent='编译着色器…';
 requestAnimationFrame(()=>requestAnimationFrame(boot));
