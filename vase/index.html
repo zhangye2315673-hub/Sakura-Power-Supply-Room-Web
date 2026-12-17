@@ -8,7 +8,7 @@
 html,body{margin:0;height:100%;background:#0b0810;overflow:hidden}
 canvas{display:block;width:100vw;height:100vh;cursor:grab;touch-action:none}
 canvas:active{cursor:grabbing}
-#hud{position:fixed;left:10px;top:8px;font:11px/1.4 ui-monospace,Menlo,Consolas,monospace;color:#c9b8a0;opacity:.55;pointer-events:none;white-space:pre}
+#hud{position:fixed;left:10px;top:8px;font:11px/1.4 ui-monospace,Menlo,Consolas,monospace;color:#c9b8a0;opacity:.7;pointer-events:none;white-space:pre}
 #hint{position:fixed;left:0;right:0;bottom:14px;text-align:center;font:12px/1.4 system-ui,sans-serif;color:#e8d8c0;opacity:.7;transition:opacity 1.5s;pointer-events:none}
 #err{position:fixed;inset:0;display:none;align-items:center;justify-content:center;color:#eee;font:14px system-ui;padding:40px;text-align:center;white-space:pre-wrap}
 </style>
@@ -31,6 +31,7 @@ uniform vec3 uSun;      // unit vector toward the sun
 uniform vec4 uWin;      // window on plane x=WALLX : centre y, centre z, half y, half z
 uniform vec2 uMull;     // mullion y, z
 const float WALLX = -3.0;
+uniform int uN7, uN3, uN4, uS110, uS90, uS96, uS64;  // loop bounds as uniforms: keeps D3D/ANGLE from unrolling
 const vec3 SUNC = vec3(${SUN_COL.join(',')});
 const float SUNE = ${SUN_E.toFixed(2)};
 
@@ -88,7 +89,7 @@ float marchShell(vec3 o, vec3 d, float tmax){
   vec2 b = boxHit(o, sinv(d), vec3(-.37,-.005,-.37), vec3(.37,1.06,.37));
   if(b.x>b.y || b.y<0.) return -1.;
   float t = max(b.x,0.), te=min(b.y,tmax);
-  for(int i=0;i<110;i++){
+  for(int i=0;i<uS110;i++){
     float h = shell(o+d*t);
     if(h<.0006) return t;
     t += h; if(t>te) break;
@@ -98,7 +99,7 @@ float marchShell(vec3 o, vec3 d, float tmax){
 // march inside the glass to its exit
 float marchInside(vec3 o, vec3 d){
   float t=.0015;
-  for(int i=0;i<90;i++){
+  for(int i=0;i<uS90;i++){
     float h=-shell(o+d*t);
     if(h<.0005) return t;
     t+=max(h,.0012);
@@ -186,7 +187,7 @@ float headSDF(int i, vec3 q, float R){
 // returns (dist, mat) mat: 0-6 petals, 10-16 flower centres, 20 green
 vec2 flowers(vec3 p){
   vec2 res = vec2(1e9, 20.);
-  for(int i=0;i<7;i++){
+  for(int i=0;i<uN7;i++){
     vec3 c=FH[i].xyz; float R=FH[i].w;
     vec3 nk = vec3(c.x*.15,1.0,c.z*.15), bs=vec3(c.x*.3,.14,c.z*.3);
     float st = min(sdCap(p,c-vec3(0,R*.5,0),nk,.011), sdCap(p,nk,bs,.011));
@@ -211,7 +212,7 @@ float marchFlowers(vec3 o, vec3 d, float tmax, out float mat){
   mat=0.;
   if(b.x>b.y || b.y<0.) return -1.;
   float t=max(b.x,0.), te=min(b.y,tmax);
-  for(int i=0;i<96;i++){
+  for(int i=0;i<uS96;i++){
     vec2 h=flowers(o+d*t);
     if(h.x<.0008*(1.+t)){ mat=h.y; return t; }
     t+=h.x; if(t>te) break;
@@ -221,7 +222,7 @@ float marchFlowers(vec3 o, vec3 d, float tmax, out float mat){
 float marchApple(vec3 o, vec3 d, float tmax){
   vec3 q=o-AP; float b=dot(q,d), c=dot(q,q)-.044; float h=b*b-c; if(h<0.) return -1.;
   h=sqrt(h); float t=max(-b-h,0.), te=min(-b+h,tmax); if(te<0.) return -1.;
-  for(int i=0;i<64;i++){ float s=sdApple(o+d*t-AP); if(s<.0006) return t; t+=s; if(t>te) break; }
+  for(int i=0;i<uS64;i++){ float s=sdApple(o+d*t-AP); if(s<.0006) return t; t+=s; if(t>te) break; }
   return -1.;
 }
 float hitBook(vec3 o, vec3 d, int i, out vec3 nl){
@@ -251,33 +252,24 @@ void main(){
   vec3 d = -L;
   if(!winLit(o)) return;
   // occluded by flower heads first?
-  for(int i=0;i<7;i++){ vec3 q=o-FH[i].xyz; float b=dot(q,d), c=dot(q,q)-FH[i].w*FH[i].w*.7; if(c<0. || (b<0. && b*b>c)) { float th=-b-sqrt(max(b*b-c,0.)); if(th>0. && th<3.2) return; } }
+  for(int i=0;i<uN7;i++){ vec3 q=o-FH[i].xyz; float b=dot(q,d), c=dot(q,q)-FH[i].w*FH[i].w*.7; if(c<0. || (b<0. && b*b>c)) { float th=-b-sqrt(max(b*b-c,0.)); if(th>0. && th<3.2) return; } }
   float n = iorOf(wl);
   bool inG=false, touched=false;
   for(int ev=0; ev<10; ev++){
-    if(!inG){
-      float t=marchShell(o,d,8.);
-      if(t<0.) break;
-      vec3 p=o+d*t; vec3 N=shellN(p); touched=true;
-      float c=-dot(d,N); float F0=pow((n-1.)/(n+1.),2.); float F=F0+(1.-F0)*pow(1.-max(c,0.),5.);
-      vec3 rd=refract(d,N,1./n);
-      if(rnd(s)<F || dot(rd,rd)==0.){ d=reflect(d,N); o=p+N*.002; }
-      else { d=rd; o=p-N*.002; inG=true; }
-    } else {
-      float t=marchInside(o,d);
-      vec3 p=o+d*t; vec3 N=-shellN(p);
-      float c=-dot(d,N); float F0=pow((n-1.)/(n+1.),2.); float F=F0+(1.-F0)*pow(1.-max(c,0.),5.);
-      vec3 rd=refract(d,N,n);
-      if(dot(rd,rd)==0. || rnd(s)<F){ d=reflect(d,N); o=p+N*.002; }
-      else { d=rd; o=p-N*.002; inG=false; }
-    }
+    float t = inG ? marchInside(o,d) : marchShell(o,d,8.);
+    if(t<0.) break;
+    vec3 p=o+d*t; vec3 G=shellN(p); vec3 N=inG?-G:G; touched=true;
+    float c=-dot(d,N); float F0=pow((n-1.)/(n+1.),2.); float F=F0+(1.-F0)*pow(1.-clamp(c,0.,1.),5.);
+    vec3 rd=refract(d,N,inG?n:1./n);
+    if(dot(rd,rd)==0. || rnd(s)<F){ d=reflect(d,N); o=p+N*.002; }
+    else { d=rd; o=p-N*.002; inG=!inG; }
   }
   if(!touched || inG || d.y>=-.01) return;
   float t=-o.y/d.y; vec3 h=o+d*t;
   if(abs(h.x)>2.2 || abs(h.z)>1.2) return;
   // blocked by apple / books
   { vec3 q=o-AP; float b=dot(q,d), c=dot(q,q)-.0196; if(b*b-c>0. && -b>0. && -b<t) return; }
-  vec3 nl; for(int i=0;i<3;i++){ float tb=hitBook(o,d,i,nl); if(tb>0. && tb<t) return; }
+  vec3 nl; for(int i=0;i<uN3;i++){ float tb=hitBook(o,d,i,nl); if(tb>0. && tb<t) return; }
   vec2 uv=(h.xz-vec2(${CAUS_MIN[0].toFixed(2)},${CAUS_MIN[1].toFixed(2)}))/${CAUS_SIZE.toFixed(2)};
   if(any(lessThan(uv,vec2(0.))) || any(greaterThan(uv,vec2(1.)))) return;
   gl_Position=vec4(uv*2.-1.,0.,1.);
@@ -309,36 +301,37 @@ const vec3 RMIN=vec3(-3.,-1.2,-2.2), RMAX=vec3(3.5,4.5,5.);
 
 struct Hit{ float t; vec3 n; int id; float m; };
 
-Hit trace(vec3 o, vec3 d){
-  Hit h; h.id=ID_NONE; h.m=0.;
+Hit trace(vec3 o, vec3 d, bool inG){
+  Hit h; h.id=ID_NONE; h.m=0.; h.n=vec3(0,1,0);
   vec3 iv=sinv(d);
-  // room (closed box, from inside)
+  if(inG){ h.t=marchInside(o,d); h.id=ID_GLASS; }
+  else {
   vec3 tw = (mix(RMIN,RMAX,step(0.,d))-o)*iv;
   if(tw.x<tw.y && tw.x<tw.z){ h.t=tw.x; h.n=vec3(-sign(d.x),0,0); h.m=0.; }
   else if(tw.y<tw.z){ h.t=tw.y; h.n=vec3(0,-sign(d.y),0); h.m=1.; }
   else { h.t=tw.z; h.n=vec3(0,0,-sign(d.z)); h.m=2.; }
   h.id=ID_ROOM;
   if(h.m==0. && d.x<0.){ vec3 p=o+d*h.t; if(abs(p.y-uWin.x)<uWin.z && abs(p.z-uWin.y)<uWin.w && abs(p.y-uMull.x)>.04 && abs(p.z-uMull.y)>.04) h.id=ID_SKY; }
-  // table
   { vec3 t0=(vec3(-2.2,-.12,-1.2)-o)*iv, t1=(vec3(2.2,0.,1.2)-o)*iv; vec3 tn=min(t0,t1), tf=max(t0,t1);
     float a=max(max(tn.x,tn.y),tn.z), b=min(min(tf.x,tf.y),tf.z);
     if(a<b && a>0. && a<h.t){ h.t=a; h.id=ID_TABLE; h.n = a==tn.x?vec3(-sign(d.x),0,0): a==tn.y?vec3(0,-sign(d.y),0):vec3(0,0,-sign(d.z)); } }
-  // books
-  for(int i=0;i<3;i++){ vec3 nl; float tb=hitBook(o,d,i,nl); if(tb>0. && tb<h.t){ h.t=tb; h.id=ID_BOOK; h.m=float(i); h.n=rotY(nl,BY[i]); } }
-  // apple
-  { float ta=marchApple(o,d,h.t); if(ta>0.){ h.t=ta; h.id=ID_APPLE; vec3 p=o+d*ta-AP; const vec2 k=vec2(1,-1); const float e=.0008;
-      h.n=normalize(k.xyy*sdApple(p+k.xyy*e)+k.yyx*sdApple(p+k.yyx*e)+k.yxy*sdApple(p+k.yxy*e)+k.xxx*sdApple(p+k.xxx*e)); h.m=length((p).xz)<.02&&p.y>.09?1.:0.; } }
-  // vase
-  { float tv=marchShell(o,d,h.t); if(tv>0.){ h.t=tv; h.id=ID_GLASS; h.n=shellN(o+d*tv); } }
-  // flowers
-  { float m; float tf=marchFlowers(o,d,h.t,m); if(tf>0.){ h.t=tf; h.id=ID_FLOWER; h.m=m; vec3 p=o+d*tf; const vec2 k=vec2(1,-1); const float e=.0008;
-      h.n=normalize(k.xyy*flowers(p+k.xyy*e).x+k.yyx*flowers(p+k.yyx*e).x+k.yxy*flowers(p+k.yxy*e).x+k.xxx*flowers(p+k.xxx*e).x); } }
+  for(int i=0;i<uN3;i++){ vec3 nl; float tb=hitBook(o,d,i,nl); if(tb>0. && tb<h.t){ h.t=tb; h.id=ID_BOOK; h.m=float(i); h.n=rotY(nl,BY[i]); } }
+  { float ta=marchApple(o,d,h.t); if(ta>0.){ h.t=ta; h.id=ID_APPLE; vec3 p=o+d*ta-AP; h.m=length(p.xz)<.02&&p.y>.09?1.:0.; } }
+  { float tv=marchShell(o,d,h.t); if(tv>0.){ h.t=tv; h.id=ID_GLASS; h.m=0.; } }
+  }
+  { float m; float tf=marchFlowers(o,d,h.t,m); if(tf>0.){ h.t=tf; h.id=ID_FLOWER; h.m=m; } }
   return h;
+}
+float sdfOf(vec3 p, int id){ return id==ID_GLASS ? shell(p) : id==ID_APPLE ? sdApple(p-AP) : flowers(p).x; }
+vec3 calcN(vec3 p, int id){
+  vec3 n=vec3(0.);
+  for(int k=0;k<uN4;k++){ vec3 e=.5773*(2.*vec3(float(((k+3)>>1)&1),float((k>>1)&1),float(k&1))-1.); n+=e*sdfOf(p+e*.0008,id); }
+  return normalize(n);
 }
 bool occluded(vec3 o, vec3 d, float tmax){
   vec3 iv=sinv(d);
   { vec2 b=boxHit(o,iv,vec3(-2.2,-.12,-1.2),vec3(2.2,0.,1.2)); if(b.x<b.y && b.x>0. && b.x<tmax) return true; }
-  vec3 nl; for(int i=0;i<3;i++){ float tb=hitBook(o,d,i,nl); if(tb>0. && tb<tmax) return true; }
+  vec3 nl; for(int i=0;i<uN3;i++){ float tb=hitBook(o,d,i,nl); if(tb>0. && tb<tmax) return true; }
   if(marchApple(o,d,tmax)>0.) return true;
   if(marchShell(o,d,tmax)>0.) return true;
   float m; if(marchFlowers(o,d,tmax,m)>0.) return true;
@@ -449,58 +442,49 @@ void main(){
   bool inG=false; int diff=0; int wl=-1; float n=1.5;
   float gid=0., gdepth=99.;
   for(int ev=0; ev<14; ev++){
-    Hit h;
-    if(inG){ float t=marchInside(o,d); h.t=t; h.id=ID_GLASS; h.n=shellN(o+d*t); h.m=0.;
-      float fm; float ts=marchFlowers(o,d,t,fm);           // stems seen through water
-      if(ts>0.){ h.t=ts; h.id=ID_FLOWER; h.m=fm; vec3 q=o+d*ts; const vec2 k=vec2(1,-1); const float e=.0008;
-        h.n=normalize(k.xyy*flowers(q+k.xyy*e).x+k.yyx*flowers(q+k.yyx*e).x+k.yxy*flowers(q+k.yxy*e).x+k.xxx*flowers(q+k.xxx*e).x); } }
-    else h=trace(o,d);
+    Hit h=trace(o,d,inG);
     vec3 p=o+d*h.t;
+    if(h.id==ID_GLASS || h.id==ID_APPLE || h.id==ID_FLOWER) h.n=calcN(p,h.id);
     if(ev==0){
       gid=float(h.id)*32.+h.m; gdepth=h.t;
-      // volumetric sunbeam single scatter along primary segment
+      // sunbeam in-scatter (window aperture only)
       float ts=rnd(s)*h.t; vec3 ps=o+d*ts;
-      if(winLit(ps) && !occluded(ps,uSun,sunT(ps))){
-        float g=.35, c=dot(uSun,d); float ph=(1.-g*g)/(4.*PI*pow(1.+g*g-2.*g*c,1.5));
-        L += SUNC*SUNE*.035*h.t*ph;
-      }
+      if(winLit(ps)){ float g=.35, c=dot(uSun,d); float ph=(1.-g*g)/(4.*PI*pow(1.+g*g-2.*g*c,1.5)); L += SUNC*SUNE*.03*h.t*ph; }
     }
     if(h.id==ID_SKY){ L+=thr*sky(d); break; }
-    if(h.id==ID_NONE){ break; }
-    if(h.id==ID_GLASS){
-      if(wl<0){ wl=int(rnd(s)*7.); wl=min(wl,6); n=iorOf(wl); thr*=wlRGB(wl)*7.; }
+    if(h.id==ID_NONE) break;
+    bool glass = h.id==ID_GLASS;
+    vec3 contrib=vec3(0.); vec3 so=p; bool doSh=false; bool stop=false;
+    vec3 nd=d, no=o, nthr=thr;
+    if(glass){
+      if(wl<0){ wl=min(int(rnd(s)*7.),6); n=iorOf(wl); thr*=wlRGB(wl)*7.; nthr=thr; }
       vec3 N = inG ? -h.n : h.n;
       float c=-dot(d,N); float F0=pow((n-1.)/(n+1.),2.); float F=F0+(1.-F0)*pow(1.-clamp(c,0.,1.),5.);
       vec3 rd=refract(d,N,inG?n:1./n);
-      if(!inG){ // sun glint on the cut facets
-        vec3 rf=reflect(d,N); float gl=pow(max(dot(rf,uSun),0.),900.);
-        if(gl>.001 && winLit(p+N*.003) && !occluded(p+N*.003,uSun,sunT(p))) L+=thr*SUNC*SUNE*F*gl*140.;
+      if(!inG){ float gl=pow(max(dot(reflect(d,N),uSun),0.),900.); if(gl>.001){ contrib=thr*SUNC*SUNE*F*gl*140.; so=p+N*.003; doSh=true; } }
+      if(dot(rd,rd)==0. || rnd(s)<F){ nd=reflect(d,N); no=p+N*.0015; }
+      else { nd=rd; no=p-N*.0015; inG=!inG; if(!inG) nthr*=vec3(.96,.985,.975); }
+    } else {
+      Mat m=material(h,p,d);
+      vec3 nn=h.n; vec3 po=p+nn*.0015;
+      float ndl=dot(nn,uSun);
+      float lam=max((ndl+m.wrap)/(1.+m.wrap),0.);
+      if(!inG && ndl>-m.wrap){
+        float sp = ndl>0. ? pow(max(dot(reflect(d,nn),uSun),0.),m.shin)*(m.shin+2.)/(2.*PI)*ndl*m.spec : 0.;
+        contrib = thr*SUNC*SUNE*(m.alb/PI*lam*(1.-m.spec) + sp);
+        so = m.wrap>0. ? p+uSun*.004 : po; doSh=true;
       }
-      if(dot(rd,rd)==0. || rnd(s)<F){ d=reflect(d,N); o=p+N*.0015; }
-      else { d=rd; o=p-N*.0015; inG=!inG; if(!inG) thr*=vec3(.96,.985,.975); }
-      continue;
+      if(h.id==ID_TABLE && nn.y>.5) L+=thr*m.alb/PI*caustic(p.xz)*(1.-m.spec);
+      if(diff>=uMaxDiff) stop=true;
+      diff++;
+      if(rnd(s)<m.spec){ vec3 r=reflect(d,nn); nd=normalize(r+sphDir(s)*(2./sqrt(m.shin))); if(dot(nd,nn)<0.) nd=r; }
+      else { nd=cosDir(nn,s); nthr=thr*m.alb; }
+      no=po;
     }
-    Mat m=material(h,p,d);
-    vec3 nn=h.n;
-    vec3 po=p+nn*.0015;
-    // direct sun
-    float ndl=dot(nn,uSun);
-    float lam=max((ndl+m.wrap)/(1.+m.wrap),0.);
-    if(lam>0. || m.spec>0.){
-      float v = (ndl>-m.wrap) ? sunVis(m.wrap>0.? p+uSun*.004 : po) : 0.;
-      if(v>0.){
-        vec3 E=SUNC*SUNE*v;
-        L+=thr*m.alb/PI*E*lam*(1.-m.spec);
-        if(ndl>0.){ float sp=pow(max(dot(reflect(d,nn),uSun),0.),m.shin); L+=thr*E*m.spec*sp*(m.shin+2.)/(2.*PI)*ndl; }
-      }
-    }
-    if(h.id==ID_TABLE && nn.y>.5) L+=thr*m.alb/PI*caustic(p.xz)*(1.-m.spec);
-    if(diff>=uMaxDiff) break;
-    diff++;
-    if(rnd(s)<m.spec){
-      vec3 r=reflect(d,nn); d=normalize(r+sphDir(s)*(2./sqrt(m.shin))); if(dot(d,nn)<0.) d=r;
-    } else { d=cosDir(nn,s); thr*=m.alb; }
-    o=po;
+    // one shadow query per event (single call site keeps the shader small)
+    if(doSh && winLit(so) && !occluded(so,uSun,sunT(so))) L+=contrib;
+    if(stop) break;
+    d=nd; o=no; thr=nthr;
   }
   L=min(L, vec3(18.));
   if(any(isnan(L))) L=vec3(0.);
@@ -554,9 +538,15 @@ const CFMT = floatBlend? gl.RGBA32F : gl.RGBA16F;
 
 function sh(type,src){ const s=gl.createShader(type); gl.shaderSource(s,src); gl.compileShader(s);
   if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)) fail('Shader 编译失败:\n'+gl.getShaderInfoLog(s)); return s; }
-function prog(vs,fs){ const p=gl.createProgram(); gl.attachShader(p,sh(gl.VERTEX_SHADER,vs)); gl.attachShader(p,sh(gl.FRAGMENT_SHADER,fs)); gl.linkProgram(p);
-  if(!gl.getProgramParameter(p,gl.LINK_STATUS)) fail('Link 失败:\n'+gl.getProgramInfoLog(p));
-  const u={}; const n=gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS); for(let i=0;i<n;i++){ const a=gl.getActiveUniform(p,i); u[a.name.replace('[0]','')]=gl.getUniformLocation(p,a.name);} return {p,u}; }
+const pcx=gl.getExtension('KHR_parallel_shader_compile');
+function mk(type,src){ const s=gl.createShader(type); gl.shaderSource(s,src); gl.compileShader(s); return s; }
+function prog(vs,fs){ const p=gl.createProgram(), a=mk(gl.VERTEX_SHADER,vs), b=mk(gl.FRAGMENT_SHADER,fs);
+  gl.attachShader(p,a); gl.attachShader(p,b); gl.linkProgram(p); return {p,a,b,u:null}; }
+function ready(o){ return !pcx || gl.getProgramParameter(o.p,pcx.COMPLETION_STATUS_KHR); }
+function finish(o){ const p=o.p;
+  if(!gl.getProgramParameter(p,gl.LINK_STATUS)){
+    const log=(gl.getShaderInfoLog(o.a)||'')+(gl.getShaderInfoLog(o.b)||'')+(gl.getProgramInfoLog(p)||''); fail('着色器编译失败:\n'+log.slice(0,1500)); }
+  const u={}; const n=gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS); for(let i=0;i<n;i++){ const a=gl.getActiveUniform(p,i); u[a.name.replace('[0]','')]=gl.getUniformLocation(p,a.name);} o.u=u; }
 function tex(w,h,fmt){ const t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t);
   gl.texStorage2D(gl.TEXTURE_2D,1,fmt,w,h);
   for(const k of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D,k,gl.NEAREST);
@@ -613,7 +603,7 @@ function loop(now){
   const dt=Math.min(.1,(now-last)/1000); last=now; fps=fps*.93+(1/Math.max(dt,1e-3))*.07;
   if(st.anim){ st.t+=dt; st.sunAz=-2.88+Math.sin(st.t*.35)*.45; st.sunEl=.68+Math.sin(st.t*.23)*.18; dirty=causDirty=true; }
   const L=sunDir(), win=winFor(L);
-  const setCommon=u=>{ gl.uniform3fv(u.uSun,L); gl.uniform4f(u.uWin,win.yc,win.zc,1.35,1.45); gl.uniform2f(u.uMull,win.yc+.55,win.zc+.48); };
+  const setCommon=u=>{ gl.uniform1i(u.uN7,7); gl.uniform1i(u.uN3,3); gl.uniform1i(u.uN4,4); gl.uniform1i(u.uS110,110); gl.uniform1i(u.uS90,90); gl.uniform1i(u.uS96,96); gl.uniform1i(u.uS64,64); gl.uniform3fv(u.uSun,L); gl.uniform4f(u.uWin,win.yc,win.zc,1.35,1.45); gl.uniform2f(u.uMull,win.yc+.55,win.zc+.48); };
   if(dirty){ n=0; dirty=false; }
   gl.disable(gl.DEPTH_TEST);
 
@@ -666,7 +656,15 @@ function loop(now){
   window.__stats={fps,n,causW,frame};
   requestAnimationFrame(loop);
 }
-requestAnimationFrame(loop);
+cv.addEventListener('webglcontextlost',e=>{ e.preventDefault(); fail('显卡上下文丢失（GPU 超时或驱动重置）。请刷新页面重试。'); });
+const t0=performance.now();
+function boot(){
+  const all=[P_ph,P_tr,P_ds,P_dec];
+  if(!all.every(ready)){ hud.textContent='编译着色器… '+((performance.now()-t0)/1000).toFixed(1)+'s'; requestAnimationFrame(boot); return; }
+  all.forEach(finish); last=performance.now(); requestAnimationFrame(loop);
+}
+hud.textContent='编译着色器…';
+requestAnimationFrame(()=>requestAnimationFrame(boot));
 </script>
 </body>
 </html>
