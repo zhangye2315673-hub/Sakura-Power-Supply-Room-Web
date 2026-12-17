@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>玻璃花瓶 · 像素光迹</title>
+<style>
+html,body{margin:0;height:100%;background:#0b0810;overflow:hidden}
+canvas{display:block;width:100vw;height:100vh;cursor:grab;touch-action:none}
+canvas:active{cursor:grabbing}
+#hud{position:fixed;left:10px;top:8px;font:11px/1.4 ui-monospace,Menlo,Consolas,monospace;color:#c9b8a0;opacity:.55;pointer-events:none;white-space:pre}
+#hint{position:fixed;left:0;right:0;bottom:14px;text-align:center;font:12px/1.4 system-ui,sans-serif;color:#e8d8c0;opacity:.7;transition:opacity 1.5s;pointer-events:none}
+#err{position:fixed;inset:0;display:none;align-items:center;justify-content:center;color:#eee;font:14px system-ui;padding:40px;text-align:center;white-space:pre-wrap}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud"></div>
+<div id="hint">拖动 旋转 · 右键/Shift 拖动 移动阳光 · 滚轮 缩放 · 空格 阳光流转</div>
+<div id="err"></div>
+<script>
+"use strict";
+const W = 640, H = 360, CAUS = 512, PHOTONS = 120000;
+const CAUS_MIN = [-1.0, -1.5], CAUS_SIZE = 3.0;   // caustic map covers table x∈[-1,2], z∈[-1.5,1.5]
+const SUN_E = 5.0, SUN_COL = [1.0, 0.82, 0.60];
+
+/* ---------------------------------------------------------------- shared GLSL */
+const COMMON = `
+#define PI 3.14159265359
+uniform vec3 uSun;      // unit vector toward the sun
+uniform vec4 uWin;      // window on plane x=WALLX : centre y, centre z, half y, half z
+uniform vec2 uMull;     // mullion y, z
+const float WALLX = -3.0;
+const vec3 SUNC = vec3(${SUN_COL.join(',')});
+const float SUNE = ${SUN_E.toFixed(2)};
+
+uint hashu(uint x){ x^=x>>16; x*=0x7feb352du; x^=x>>15; x*=0x846ca68bu; x^=x>>16; return x; }
+float rnd(inout uint s){ s=hashu(s); return float(s>>8u)*(1.0/16777216.0); }
+float h1(float n){ return fract(sin(n)*43758.5453); }
+float h2(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+float n2(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
+  return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y); }
+
+float smin(float a,float b,float k){ float h=clamp(.5+.5*(b-a)/k,0.,1.); return mix(b,a,h)-k*h*(1.-h); }
+float smax(float a,float b,float k){ return -smin(-a,-b,k); }
+vec3 sinv(vec3 d){ return 1./vec3(abs(d.x)<1e-6?1e-6:d.x, abs(d.y)<1e-6?1e-6:d.y, abs(d.z)<1e-6?1e-6:d.z); }
+vec2 boxHit(vec3 o, vec3 iv, vec3 bmin, vec3 bmax){
+  vec3 t0=(bmin-o)*iv, t1=(bmax-o)*iv; vec3 tn=min(t0,t1), tf=max(t0,t1);
+  return vec2(max(max(tn.x,tn.y),tn.z), min(min(tf.x,tf.y),tf.z));
+}
+float sdE2(vec2 p, vec2 r){ float k0=length(p/r), k1=length(p/(r*r)); return k0*(k0-1.)/max(k1,1e-5); }
+
+/* ---------------- cut-glass vase (solid of revolution, 12 facets + diamond band) */
+float vaseOuter(vec3 p){
+  float rho = length(p.xz);
+  float a = atan(p.z,p.x);
+  const float N = 12.;
+  float seg = 2.*PI/N;
+  float rp = rho*cos(mod(a+seg*.5,seg)-seg*.5);        // polygonal radius -> flat facets
+  float body = sdE2(vec2(rp, p.y-.40), vec2(.34,.40));
+  float neck = max(rho - (.125 + .42*max(p.y-.80,0.)), max(.55-p.y, p.y-1.05));
+  float foot = max(rho-.25, max(-p.y, p.y-.05));
+  float d = smin(smin(body, neck, .07), foot, .05);
+  d = max(d, max(-p.y, p.y-1.05));
+  // diamond cut band
+  float u = a/seg, v = (p.y-.18)/.44*4.;
+  float g = min(abs(fract(u+v)-.5), abs(fract(u-v)-.5));
+  float band = smoothstep(.15,.19,p.y)*smoothstep(.65,.61,p.y);
+  d += .008*max(0.,1.-g/.15)*band;
+  // ring cuts
+  d += .009*max(0.,1.-abs(p.y-.70)/.018) + .007*max(0.,1.-abs(p.y-.13)/.015);
+  return d*.62;
+}
+float vaseCav(vec3 p){
+  float rho = length(p.xz);
+  float e = sdE2(vec2(rho, p.y-.43), vec2(.285,.34));
+  float c = max(rho-(.08 + .40*max(p.y-.82,0.)), .5-p.y);
+  return max(smin(e, c, .06), .13-p.y);
+}
+const float WATER=.60;
+float shell(vec3 p){ return max(vaseOuter(p), -max(vaseCav(p), WATER-p.y)); }  // water below WATER treated as one dense medium
+vec3 shellN(vec3 p){
+  const vec2 k=vec2(1,-1); const float e=.0009;
+  return normalize(k.xyy*shell(p+k.xyy*e)+k.yyx*shell(p+k.yyx*e)+k.yxy*shell(p+k.yxy*e)+k.xxx*shell(p+k.xxx*e));
+}
+// march from outside the glass; returns t or -1
+float marchShell(vec3 o, vec3 d, float tmax){
+  vec2 b = boxHit(o, sinv(d), vec3(-.37,-.005,-.37), vec3(.37,1.06,.37));
+  if(b.x>b.y || b.y<0.) return -1.;
+  float t = max(b.x,0.), te=min(b.y,tmax);
+  for(int i=0;i<110;i++){
+    float h = shell(o+d*t);
+    if(h<.0006) return t;
+    t += h; if(t>te) break;
+  }
+  return -1.;
+}
+// march inside the glass to its exit
+float marchInside(vec3 o, vec3 d){
+  float t=.0015;
+  for(int i=0;i<90;i++){
+    float h=-shell(o+d*t);
+    if(h<.0005) return t;
+    t+=max(h,.0012);
+  }
+  return t;
+}
+float iorOf(int w){ float l = .40 + .05*float(w); return 1.515 + .0175/(l*l); }
+vec3 wlRGB(int w){
+  const vec3 S = vec3(3.25,2.45,2.40);
+  vec3 c = w==0?vec3(.30,0.,.80): w==1?vec3(.05,.10,1.): w==2?vec3(0.,.70,.55): w==3?vec3(.35,1.,.05):
+           w==4?vec3(1.,.55,0.): w==5?vec3(1.,.10,0.): vec3(.55,0.,0.);
+  return c/S;
+}
+bool winLit(vec3 p){
+  if(uSun.x > -.02) return false;
+  float t=(WALLX-p.x)/uSun.x; vec3 w=p+uSun*t;
+  if(abs(w.y-uWin.x)>uWin.z || abs(w.z-uWin.y)>uWin.w) return false;
+  if(abs(w.y-uMull.x)<.04 || abs(w.z-uMull.y)<.04) return false;
+  return true;
+}
+float sunT(vec3 p){ return (WALLX-p.x)/uSun.x; }
+
+/* ---------------- books (3 boxes, yaw rotated) */
+const vec3 BC[3] = vec3[3](vec3(.98,.065,-.52), vec3(.93,.175,-.49), vec3(1.0,.26,-.50));
+const vec3 BH[3] = vec3[3](vec3(.36,.065,.26), vec3(.31,.045,.22), vec3(.27,.04,.20));
+const float BY[3] = float[3](.15,-.13,.32);
+vec3 rotY(vec3 v, float a){ float c=cos(a),s=sin(a); return vec3(c*v.x+s*v.z, v.y, -s*v.x+c*v.z); }
+
+/* ---------------- apple */
+const vec3 AP = vec3(-.72,.127,.48);
+float sdApple(vec3 q){
+  float r2 = dot(q.xz,q.xz);
+  float d = length(q*vec3(1.,1.1,1.)) - .14;
+  d += .032*exp(-r2*320.)*(q.y>0.?1.:.6);
+  d += .004*sin(atan(q.z,q.x)*5.)*smoothstep(0.,-.12,q.y);
+  vec3 s = q-vec3(0.,.11,0.); vec3 ba=vec3(.012,.08,.006);
+  float h=clamp(dot(s,ba)/dot(ba,ba),0.,1.);
+  float stem = length(s-ba*h)-.007;
+  return min(d*.62, stem);
+}
+
+/* ---------------- flowers */
+const vec4 FH[7] = vec4[7](
+  vec4(-.04,1.42,.07,.13), vec4(.24,1.29,.11,.14), vec4(-.28,1.28,.12,.12),
+  vec4(.07,1.23,.28,.10), vec4(-.10,1.60,-.12,.10), vec4(.31,1.54,-.09,.105), vec4(-.34,1.54,-.05,.09));
+const int FT[7] = int[7](0,0,1,0,3,1,2);
+float sdCap(vec3 p, vec3 a, vec3 b, float r){ vec3 pa=p-a, ba=b-a; float h=clamp(dot(pa,ba)/dot(ba,ba),0.,1.); return length(pa-ba*h)-r; }
+vec3 faceAxis(int i){ vec3 c=FH[i].xyz; return normalize(normalize(c-vec3(0.,.85,0.))+vec3(0.,.1,.7)); }
+float sdE3(vec3 p, vec3 r){ float k0=length(p/r), k1=length(p/(r*r)); return k0*(k0-1.)/max(k1,1e-5); }
+float leaf(vec3 p, vec3 c, vec3 A){
+  vec3 N0 = normalize(vec3(0,1,0)-A*A.y); vec3 B=cross(A,N0);
+  vec3 q = p-c; vec3 l = vec3(dot(q,A), dot(q,N0), dot(q,B));
+  l.y += 2.2*l.x*l.x - .02;
+  return sdE3(l, vec3(.15,.012,.055))*.7;
+}
+float headSDF(int i, vec3 q, float R){
+  int t = FT[i];
+  if(t==0){
+    float r=length(q);
+    float d = smax(r-R, q.y-.5*R, .3*R);
+    float a=atan(q.z,q.x);
+    d -= .05*R*sin(a*5.+r/R*9.)*smoothstep(.1*R,.6*R,length(q.xz));
+    return d*.75;
+  } else if(t==1){
+    vec3 n = faceAxis(i);
+    float hh = dot(q,n); vec3 rv=q-n*hh; float rr=length(rv);
+    vec3 t1=normalize(cross(n,vec3(0,1,0))); vec3 t2=cross(n,t1);
+    float a = atan(dot(rv,t2),dot(rv,t1));
+    float seg=2.*PI/14.; float da=mod(a+seg*.5,seg)-seg*.5;
+    vec2 pl = vec2(rr*cos(da)-.58*R, rr*sin(da));
+    float d2 = sdE2(pl, vec2(.44*R,.085*R));
+    float d = max(d2, abs(hh + .25*rr*rr/R) - .008);
+    float cen = length(q-n*.02*R) - .26*R;
+    return min(d, cen)*.8;
+  } else if(t==2){
+    vec3 s=q-vec3(0.,-.15*R,0.);
+    float e = abs(sdE2(vec2(length(s.xz),s.y),vec2(.7*R,1.05*R)))-.012;
+    float a=atan(s.z,s.x);
+    return max(e, s.y-(.55*R+.22*R*abs(sin(a*1.5))))*.8;
+  } else {
+    float r=length(q);
+    return (r - R + .012*sin(q.x*55.)*sin(q.y*55.)*sin(q.z*55.))*.6;
+  }
+}
+// returns (dist, mat) mat: 0-6 petals, 10-16 flower centres, 20 green
+vec2 flowers(vec3 p){
+  vec2 res = vec2(1e9, 20.);
+  for(int i=0;i<7;i++){
+    vec3 c=FH[i].xyz; float R=FH[i].w;
+    vec3 nk = vec3(c.x*.15,1.0,c.z*.15), bs=vec3(c.x*.3,.14,c.z*.3);
+    float st = min(sdCap(p,c-vec3(0,R*.5,0),nk,.011), sdCap(p,nk,bs,.011));
+    if(st<res.x) res=vec2(st,20.);
+    vec3 q=p-c;
+    float bd = length(q)-R*1.3;
+    if(bd < res.x){
+      float d = headSDF(i,q,R);
+      float m = float(i);
+      if(FT[i]==1){ vec3 n=faceAxis(i); if(length(q-n*.02*R)-.27*R<0.01) m=10.+float(i); }
+      if(d<res.x) res=vec2(d,m);
+    }
+  }
+  float lf = min(leaf(p,vec3(.25,1.07,.13),normalize(vec3(1.,-.25,.45))),
+             min(leaf(p,vec3(-.23,1.09,.17),normalize(vec3(-1.,-.2,.55))),
+                 leaf(p,vec3(.05,1.11,-.21),normalize(vec3(.25,-.15,-1.)))));
+  if(lf<res.x) res=vec2(lf,20.);
+  return res;
+}
+float marchFlowers(vec3 o, vec3 d, float tmax, out float mat){
+  vec2 b = boxHit(o, sinv(d), vec3(-.52,.13,-.36), vec3(.52,1.74,.48));
+  mat=0.;
+  if(b.x>b.y || b.y<0.) return -1.;
+  float t=max(b.x,0.), te=min(b.y,tmax);
+  for(int i=0;i<96;i++){
+    vec2 h=flowers(o+d*t);
+    if(h.x<.0008*(1.+t)){ mat=h.y; return t; }
+    t+=h.x; if(t>te) break;
+  }
+  return -1.;
+}
+float marchApple(vec3 o, vec3 d, float tmax){
+  vec3 q=o-AP; float b=dot(q,d), c=dot(q,q)-.044; float h=b*b-c; if(h<0.) return -1.;
+  h=sqrt(h); float t=max(-b-h,0.), te=min(-b+h,tmax); if(te<0.) return -1.;
+  for(int i=0;i<64;i++){ float s=sdApple(o+d*t-AP); if(s<.0006) return t; t+=s; if(t>te) break; }
+  return -1.;
+}
+float hitBook(vec3 o, vec3 d, int i, out vec3 nl){
+  vec3 lo=rotY(o-BC[i],-BY[i]), ld=rotY(d,-BY[i]);
+  vec3 iv=sinv(ld);
+  vec3 t0=(-BH[i]-lo)*iv, t1=(BH[i]-lo)*iv; vec3 tn=min(t0,t1), tf=max(t0,t1);
+  float a=max(max(tn.x,tn.y),tn.z), b=min(min(tf.x,tf.y),tf.z);
+  if(a>b || b<0. || a<0.) return -1.;
+  nl = a==tn.x? vec3(-sign(ld.x),0,0) : a==tn.y? vec3(0,-sign(ld.y),0) : vec3(0,0,-sign(ld.z));
+  return a;
+}
+`;
+
+/* ---------------------------------------------------------------- photon pass */
+const PHOTON_VS = `#version 300 es
+precision highp float; precision highp int;
+${COMMON}
+uniform int uFrame; uniform float uScaleE;
+out vec3 vCol;
+void main(){
+  gl_PointSize = 1.; gl_Position = vec4(2.,2.,0.,1.); vCol=vec3(0.);
+  uint s = hashu(uint(gl_VertexID)*1973u + uint(uFrame)*9277111u + 7u);
+  int wl = gl_VertexID % 7;
+  vec3 L=uSun; vec3 T=normalize(cross(L,vec3(0,1,0))); vec3 B=cross(T,L);
+  float r = .62*sqrt(rnd(s)), ph=2.*PI*rnd(s);
+  vec3 o = vec3(0.,.52,0.) + L*3. + (T*cos(ph)+B*sin(ph))*r;
+  vec3 d = -L;
+  if(!winLit(o)) return;
+  // occluded by flower heads first?
+  for(int i=0;i<7;i++){ vec3 q=o-FH[i].xyz; float b=dot(q,d), c=dot(q,q)-FH[i].w*FH[i].w*.7; if(c<0. || (b<0. && b*b>c)) { float th=-b-sqrt(max(b*b-c,0.)); if(th>0. && th<3.2) return; } }
+  float n = iorOf(wl);
+  bool inG=false, touched=false;
+  for(int ev=0; ev<10; ev++){
+    if(!inG){
+      float t=marchShell(o,d,8.);
+      if(t<0.) break;
+      vec3 p=o+d*t; vec3 N=shellN(p); touched=true;
+      float c=-dot(d,N); float F0=pow((n-1.)/(n+1.),2.); float F=F0+(1.-F0)*pow(1.-max(c,0.),5.);
+      vec3 rd=refract(d,N,1./n);
+      if(rnd(s)<F || dot(rd,rd)==0.){ d=reflect(d,N); o=p+N*.002; }
+      else { d=rd; o=p-N*.002; inG=true; }
+    } else {
+      float t=marchInside(o,d);
+      vec3 p=o+d*t; vec3 N=-shellN(p);
+      float c=-dot(d,N); float F0=pow((n-1.)/(n+1.),2.); float F=F0+(1.-F0)*pow(1.-max(c,0.),5.);
+      vec3 rd=refract(d,N,n);
+      if(dot(rd,rd)==0. || rnd(s)<F){ d=reflect(d,N); o=p+N*.002; }
+      else { d=rd; o=p-N*.002; inG=false; }
+    }
+  }
+  if(!touched || inG || d.y>=-.01) return;
+  float t=-o.y/d.y; vec3 h=o+d*t;
+  if(abs(h.x)>2.2 || abs(h.z)>1.2) return;
+  // blocked by apple / books
+  { vec3 q=o-AP; float b=dot(q,d), c=dot(q,q)-.0196; if(b*b-c>0. && -b>0. && -b<t) return; }
+  vec3 nl; for(int i=0;i<3;i++){ float tb=hitBook(o,d,i,nl); if(tb>0. && tb<t) return; }
+  vec2 uv=(h.xz-vec2(${CAUS_MIN[0].toFixed(2)},${CAUS_MIN[1].toFixed(2)}))/${CAUS_SIZE.toFixed(2)};
+  if(any(lessThan(uv,vec2(0.))) || any(greaterThan(uv,vec2(1.)))) return;
+  gl_Position=vec4(uv*2.-1.,0.,1.);
+  vCol = wlRGB(wl)*7.*SUNC*uScaleE;
+}`;
+const PHOTON_FS = `#version 300 es
+precision highp float; in vec3 vCol; out vec4 o; void main(){ o=vec4(vCol,1.); }`;
+
+/* ---------------------------------------------------------------- path tracer */
+const FS_VS = `#version 300 es
+void main(){ vec2 p=vec2((gl_VertexID<<1)&2, gl_VertexID&2); gl_Position=vec4(p*2.-1.,0.,1.); }`;
+const TRACE_FS = `#version 300 es
+precision highp float; precision highp int;
+${COMMON}
+uniform sampler2D uPrev, uCaus;
+uniform float uCausInv, uAlpha, uTanF; uniform int uFrame, uMaxDiff;
+uniform vec3 uCamPos, uCamF, uCamR, uCamU;
+layout(location=0) out vec4 oAcc; layout(location=1) out vec4 oG;
+
+#define ID_NONE 0
+#define ID_SKY 1
+#define ID_ROOM 2
+#define ID_TABLE 3
+#define ID_BOOK 4
+#define ID_APPLE 5
+#define ID_GLASS 6
+#define ID_FLOWER 7
+const vec3 RMIN=vec3(-3.,-1.2,-2.2), RMAX=vec3(3.5,4.5,5.);
+
+struct Hit{ float t; vec3 n; int id; float m; };
+
+Hit trace(vec3 o, vec3 d){
+  Hit h; h.id=ID_NONE; h.m=0.;
+  vec3 iv=sinv(d);
+  // room (closed box, from inside)
+  vec3 tw = (mix(RMIN,RMAX,step(0.,d))-o)*iv;
+  if(tw.x<tw.y && tw.x<tw.z){ h.t=tw.x; h.n=vec3(-sign(d.x),0,0); h.m=0.; }
+  else if(tw.y<tw.z){ h.t=tw.y; h.n=vec3(0,-sign(d.y),0); h.m=1.; }
+  else { h.t=tw.z; h.n=vec3(0,0,-sign(d.z)); h.m=2.; }
+  h.id=ID_ROOM;
+  if(h.m==0. && d.x<0.){ vec3 p=o+d*h.t; if(abs(p.y-uWin.x)<uWin.z && abs(p.z-uWin.y)<uWin.w && abs(p.y-uMull.x)>.04 && abs(p.z-uMull.y)>.04) h.id=ID_SKY; }
+  // table
+  { vec3 t0=(vec3(-2.2,-.12,-1.2)-o)*iv, t1=(vec3(2.2,0.,1.2)-o)*iv; vec3 tn=min(t0,t1), tf=max(t0,t1);
+    float a=max(max(tn.x,tn.y),tn.z), b=min(min(tf.x,tf.y),tf.z);
+    if(a<b && a>0. && a<h.t){ h.t=a; h.id=ID_TABLE; h.n = a==tn.x?vec3(-sign(d.x),0,0): a==tn.y?vec3(0,-sign(d.y),0):vec3(0,0,-sign(d.z)); } }
+  // books
+  for(int i=0;i<3;i++){ vec3 nl; float tb=hitBook(o,d,i,nl); if(tb>0. && tb<h.t){ h.t=tb; h.id=ID_BOOK; h.m=float(i); h.n=rotY(nl,BY[i]); } }
+  // apple
+  { float ta=marchApple(o,d,h.t); if(ta>0.){ h.t=ta; h.id=ID_APPLE; vec3 p=o+d*ta-AP; const vec2 k=vec2(1,-1); const float e=.0008;
+      h.n=normalize(k.xyy*sdApple(p+k.xyy*e)+k.yyx*sdApple(p+k.yyx*e)+k.yxy*sdApple(p+k.yxy*e)+k.xxx*sdApple(p+k.xxx*e)); h.m=length((p).xz)<.02&&p.y>.09?1.:0.; } }
+  // vase
+  { float tv=marchShell(o,d,h.t); if(tv>0.){ h.t=tv; h.id=ID_GLASS; h.n=shellN(o+d*tv); } }
+  // flowers
+  { float m; float tf=marchFlowers(o,d,h.t,m); if(tf>0.){ h.t=tf; h.id=ID_FLOWER; h.m=m; vec3 p=o+d*tf; const vec2 k=vec2(1,-1); const float e=.0008;
+      h.n=normalize(k.xyy*flowers(p+k.xyy*e).x+k.yyx*flowers(p+k.yyx*e).x+k.yxy*flowers(p+k.yxy*e).x+k.xxx*flowers(p+k.xxx*e).x); } }
+  return h;
+}
+bool occluded(vec3 o, vec3 d, float tmax){
+  vec3 iv=sinv(d);
+  { vec2 b=boxHit(o,iv,vec3(-2.2,-.12,-1.2),vec3(2.2,0.,1.2)); if(b.x<b.y && b.x>0. && b.x<tmax) return true; }
+  vec3 nl; for(int i=0;i<3;i++){ float tb=hitBook(o,d,i,nl); if(tb>0. && tb<tmax) return true; }
+  if(marchApple(o,d,tmax)>0.) return true;
+  if(marchShell(o,d,tmax)>0.) return true;
+  float m; if(marchFlowers(o,d,tmax,m)>0.) return true;
+  return false;
+}
+float sunVis(vec3 p){
+  if(!winLit(p)) return 0.;
+  return occluded(p,uSun,sunT(p)) ? 0. : 1.;
+}
+vec3 caustic(vec2 xz){
+  vec2 uv=(xz-vec2(${CAUS_MIN[0].toFixed(2)},${CAUS_MIN[1].toFixed(2)}))/${CAUS_SIZE.toFixed(2)}*${CAUS}.-.5;
+  if(any(lessThan(uv,vec2(0.))) || any(greaterThan(uv,vec2(${CAUS-2}.)))) return vec3(0.);
+  ivec2 i=ivec2(floor(uv)); vec2 f=fract(uv);
+  vec3 a=texelFetch(uCaus,i,0).rgb, b=texelFetch(uCaus,i+ivec2(1,0),0).rgb, c=texelFetch(uCaus,i+ivec2(0,1),0).rgb, e=texelFetch(uCaus,i+ivec2(1,1),0).rgb;
+  return mix(mix(a,b,f.x),mix(c,e,f.x),f.y)*uCausInv;
+}
+
+/* ------------- materials */
+vec3 woodCol(vec2 xz, float sc){
+  float pw = .26*sc;
+  float pl = floor(xz.y/pw); float pz = fract(xz.y/pw);
+  float off = h1(pl*7.13)*40.;
+  float g = pz*4.5 + n2(vec2(xz.x*1.1/sc+off, pz*2.+pl))*2.4 + n2(vec2(xz.x*5./sc+off,pz*9.))*.35;
+  float s = abs(fract(g)-.5)*2.;
+  s = floor(s*3.)/3.;
+  vec3 dark=vec3(.20,.095,.04), mid=vec3(.34,.17,.075), lite=vec3(.47,.26,.12);
+  vec3 c = mix(dark, mix(mid,lite,s), .35+.65*s);
+  c *= .85 + .3*h1(pl*3.1);
+  float knot = n2(vec2(xz.x*.7/sc+off, pl*3.));
+  c *= 1. - .25*smoothstep(.82,.9,knot);
+  if(pz<.025 || pz>.975) c*=.35;
+  return c;
+}
+struct Mat{ vec3 alb; float spec; float shin; float wrap; vec3 emit; };
+Mat material(Hit h, vec3 p, vec3 d){
+  Mat m; m.alb=vec3(.5); m.spec=0.; m.shin=80.; m.wrap=0.; m.emit=vec3(0.);
+  if(h.id==ID_ROOM){
+    if(h.m==1. && h.n.y>0.) { m.alb=woodCol(p.xz*vec2(1.,1.),1.6)*.55; m.spec=.05; m.shin=40.; }
+    else {
+      float pn = n2(p.xy*3.1+p.z*2.)*.6+n2(p.zy*11.)*.4;
+      m.alb = vec3(.50,.44,.36)*(.85+.25*floor(pn*4.)/4.);
+      if(h.m==2. && h.n.z>0.){ // back wall: wainscot below y=.9
+        m.alb = vec3(.38,.42,.36)*(.85+.25*floor(pn*4.)/4.);
+        if(p.y<.95){ m.alb=vec3(.23,.17,.11); if(fract(p.x*1.6)<.06 || abs(p.y-.92)<.025) m.alb*=.6; }
+      }
+      if(h.m==1. && h.n.y<0.) m.alb=vec3(.55,.5,.44);
+    }
+  } else if(h.id==ID_TABLE){
+    m.alb = h.n.y>.5 ? woodCol(p.xz,1.) : woodCol(p.xz+p.y*3.,1.)*.7;
+    m.spec=.07; m.shin=60.;
+  } else if(h.id==ID_BOOK){
+    int i=int(h.m); vec3 l=rotY(p-BC[i],-BY[i]); vec3 nl=rotY(h.n,-BY[i]); vec3 hb=BH[i];
+    vec3 cov = i==0?vec3(.32,.06,.05): i==1?vec3(.07,.20,.13): vec3(.30,.18,.08);
+    float leather = .85+.3*floor(n2(l.xz*40.+l.y*30.)*3.)/3.;
+    m.alb = cov*leather; m.spec=.08; m.shin=30.;
+    bool pages = abs(nl.y)<.5 && nl.z<.5 && abs(l.y)<hb.y-.012 && !(nl.z>.5);
+    if(pages && (abs(nl.x)>.5 || nl.z<-.5)){
+      m.alb = vec3(.80,.72,.54)*(.94+.06*n2(vec2(l.y*400.,l.x*3.))); m.spec=0.;
+      m.alb *= 1.-.25*smoothstep(.0,.02,abs(abs(l.y)-(hb.y-.012))<.006?1.:0.);
+    }
+    if(nl.z>.5){ // spine
+      float bx = abs(l.x)/hb.x;
+      if(abs(bx-.55)<.05 || abs(bx-.75)<.03 || abs(bx-.35)<.03){ m.alb=vec3(.85,.62,.22); m.spec=.35; m.shin=120.; }
+      else if(abs(bx-.1)<.08 && abs(l.y)<hb.y*.4){ m.alb=vec3(.8,.58,.2); m.spec=.3; }
+    }
+    if(nl.y>.5){ float e=min(hb.x-abs(l.x),hb.z-abs(l.z)); if(abs(e-.03)<.006){ m.alb=vec3(.75,.55,.2); m.spec=.3; } }
+  } else if(h.id==ID_APPLE){
+    vec3 q=p-AP;
+    if(h.m>.5 || (length(q.xz)<.012 && q.y>.08)){ m.alb=vec3(.20,.12,.05); }
+    else {
+      float st = n2(vec2(atan(q.z,q.x)*6., q.y*14.));
+      vec3 red=vec3(.55,.035,.025), yel=vec3(.62,.42,.08);
+      float t = smoothstep(.0,.13,q.y)*.55 + floor(st*3.)/3.*.45;
+      m.alb = mix(red, yel, t*.6);
+      if(fract(st*9.)<.12) m.alb*=1.2;
+      m.spec=.18; m.shin=160.;
+    }
+  } else if(h.id==ID_FLOWER){
+    int i=int(h.m);
+    if(h.m>=20.){ m.alb=vec3(.10,.26,.06); m.wrap=.4; m.spec=.04; }
+    else if(h.m>=10.){ m.alb=vec3(.62,.38,.04); vec3 q=p-FH[i-10].xyz; if(fract(dot(q,vec3(80.,61.,73.)))<.3) m.alb*=.6; }
+    else {
+      vec3 col = i==0?vec3(.55,.03,.06): i==1?vec3(.86,.38,.48): i==2?vec3(.88,.86,.80): i==3?vec3(.92,.70,.10):
+                 i==4?vec3(.14,.22,.75): i==5?vec3(.95,.80,.25): vec3(.85,.30,.42);
+      vec3 q=p-FH[i].xyz; float R=FH[i].w;
+      float a=atan(q.z,q.x), r=length(q)/R;
+      float pat = FT[i]==0 ? fract(a/(2.*PI)*5.+r*1.6) : FT[i]==3 ? fract(dot(q,vec3(70.,50.,60.))) : fract(r*1.5);
+      m.alb = col*(.75+.35*step(.25,pat));
+      m.wrap=.5;
+    }
+  }
+  return m;
+}
+vec3 cosDir(vec3 n, inout uint s){
+  float u=rnd(s), v=rnd(s), a=2.*PI*u, r=sqrt(v);
+  vec3 t=normalize(cross(abs(n.y)<.99?vec3(0,1,0):vec3(1,0,0),n)); vec3 b=cross(n,t);
+  return normalize(t*cos(a)*r+b*sin(a)*r+n*sqrt(1.-v));
+}
+vec3 sphDir(inout uint s){ float z=rnd(s)*2.-1., a=rnd(s)*2.*PI, r=sqrt(1.-z*z); return vec3(r*cos(a),r*sin(a),z); }
+vec3 sky(vec3 d){ return mix(vec3(1.25,1.15,1.0), vec3(.55,.75,1.25), smoothstep(0.,.6,d.y))*1.5; }
+
+void main(){
+  ivec2 ip=ivec2(gl_FragCoord.xy);
+  uint s=hashu(uint(ip.x)*1u+uint(ip.y)*640u+uint(uFrame)*719393u+11u);
+  vec2 uv=(gl_FragCoord.xy-vec2(${W/2}.,${H/2}.))/${H/2}.;
+  vec3 o=uCamPos, d=normalize(uCamF+(uv.x*uCamR+uv.y*uCamU)*uTanF);
+  vec3 L=vec3(0.), thr=vec3(1.);
+  bool inG=false; int diff=0; int wl=-1; float n=1.5;
+  float gid=0., gdepth=99.;
+  for(int ev=0; ev<14; ev++){
+    Hit h;
+    if(inG){ float t=marchInside(o,d); h.t=t; h.id=ID_GLASS; h.n=shellN(o+d*t); h.m=0.;
+      float fm; float ts=marchFlowers(o,d,t,fm);           // stems seen through water
+      if(ts>0.){ h.t=ts; h.id=ID_FLOWER; h.m=fm; vec3 q=o+d*ts; const vec2 k=vec2(1,-1); const float e=.0008;
+        h.n=normalize(k.xyy*flowers(q+k.xyy*e).x+k.yyx*flowers(q+k.yyx*e).x+k.yxy*flowers(q+k.yxy*e).x+k.xxx*flowers(q+k.xxx*e).x); } }
+    else h=trace(o,d);
+    vec3 p=o+d*h.t;
+    if(ev==0){
+      gid=float(h.id)*32.+h.m; gdepth=h.t;
+      // volumetric sunbeam single scatter along primary segment
+      float ts=rnd(s)*h.t; vec3 ps=o+d*ts;
+      if(winLit(ps) && !occluded(ps,uSun,sunT(ps))){
+        float g=.35, c=dot(uSun,d); float ph=(1.-g*g)/(4.*PI*pow(1.+g*g-2.*g*c,1.5));
+        L += SUNC*SUNE*.035*h.t*ph;
+      }
+    }
+    if(h.id==ID_SKY){ L+=thr*sky(d); break; }
+    if(h.id==ID_NONE){ break; }
+    if(h.id==ID_GLASS){
+      if(wl<0){ wl=int(rnd(s)*7.); wl=min(wl,6); n=iorOf(wl); thr*=wlRGB(wl)*7.; }
+      vec3 N = inG ? -h.n : h.n;
+      float c=-dot(d,N); float F0=pow((n-1.)/(n+1.),2.); float F=F0+(1.-F0)*pow(1.-clamp(c,0.,1.),5.);
+      vec3 rd=refract(d,N,inG?n:1./n);
+      if(!inG){ // sun glint on the cut facets
+        vec3 rf=reflect(d,N); float gl=pow(max(dot(rf,uSun),0.),900.);
+        if(gl>.001 && winLit(p+N*.003) && !occluded(p+N*.003,uSun,sunT(p))) L+=thr*SUNC*SUNE*F*gl*140.;
+      }
+      if(dot(rd,rd)==0. || rnd(s)<F){ d=reflect(d,N); o=p+N*.0015; }
+      else { d=rd; o=p-N*.0015; inG=!inG; if(!inG) thr*=vec3(.96,.985,.975); }
+      continue;
+    }
+    Mat m=material(h,p,d);
+    vec3 nn=h.n;
+    vec3 po=p+nn*.0015;
+    // direct sun
+    float ndl=dot(nn,uSun);
+    float lam=max((ndl+m.wrap)/(1.+m.wrap),0.);
+    if(lam>0. || m.spec>0.){
+      float v = (ndl>-m.wrap) ? sunVis(m.wrap>0.? p+uSun*.004 : po) : 0.;
+      if(v>0.){
+        vec3 E=SUNC*SUNE*v;
+        L+=thr*m.alb/PI*E*lam*(1.-m.spec);
+        if(ndl>0.){ float sp=pow(max(dot(reflect(d,nn),uSun),0.),m.shin); L+=thr*E*m.spec*sp*(m.shin+2.)/(2.*PI)*ndl; }
+      }
+    }
+    if(h.id==ID_TABLE && nn.y>.5) L+=thr*m.alb/PI*caustic(p.xz)*(1.-m.spec);
+    if(diff>=uMaxDiff) break;
+    diff++;
+    if(rnd(s)<m.spec){
+      vec3 r=reflect(d,nn); d=normalize(r+sphDir(s)*(2./sqrt(m.shin))); if(dot(d,nn)<0.) d=r;
+    } else { d=cosDir(nn,s); thr*=m.alb; }
+    o=po;
+  }
+  L=min(L, vec3(18.));
+  if(any(isnan(L))) L=vec3(0.);
+  vec3 prev=texelFetch(uPrev,ip,0).rgb;
+  oAcc=vec4(mix(prev,L,uAlpha),1.);
+  oG=vec4(gid,gdepth,0.,1.);
+}`;
+
+/* ---------------------------------------------------------------- display (pixel-art) */
+const DISP_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uAcc, uG; uniform float uScale; uniform vec2 uOff; uniform float uTime;
+out vec4 o;
+vec3 aces(vec3 x){ return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.); }
+vec3 grade(vec3 c){
+  c = aces(c*.85);
+  float l=dot(c,vec3(.299,.587,.114));
+  c = mix(c, c*vec3(.82,.86,1.18)+vec3(.012,.0,.03), (1.-l)*.55);   // hue-shifted shadows
+  c = mix(c, c*vec3(1.06,1.0,.9), l*.4);                              // warm highlights
+  return pow(c, vec3(1./2.2));
+}
+const float BAY[16]=float[16](0.,8.,2.,10.,12.,4.,14.,6.,3.,11.,1.,9.,15.,7.,13.,5.);
+void main(){
+  vec2 f=(gl_FragCoord.xy-uOff)/uScale; ivec2 ip=ivec2(floor(f));
+  if(f.x<0.||f.y<0.||ip.x>=${W}||ip.y>=${H}){ o=vec4(.043,.031,.063,1.); return; }
+  vec3 c=grade(texelFetch(uAcc,ip,0).rgb);
+  vec4 g=texelFetch(uG,ip,0);
+  float edge=0.;
+  for(int k=0;k<4;k++){
+    ivec2 q=ip+(k==0?ivec2(1,0):k==1?ivec2(-1,0):k==2?ivec2(0,1):ivec2(0,-1));
+    q=clamp(q,ivec2(0),ivec2(${W-1},${H-1}));
+    vec4 gn=texelFetch(uG,q,0);
+    if(abs(gn.x-g.x)>.5 && gn.y>g.y*1.04+.02) edge=1.;
+  }
+  float b=BAY[(ip.y&3)*4+(ip.x&3)]/16.-.47;
+  const float LV=11.;
+  vec3 qc=floor(c*LV+b+.5)/LV;
+  if(edge>0.) qc = qc*.42 + vec3(.03,.01,.06);
+  vec2 v=(vec2(ip)/vec2(${W}.,${H}.)-.5); qc*=1.-dot(v,v)*.45;
+  o=vec4(qc,1.);
+}`;
+
+/* ---------------------------------------------------------------- GL plumbing */
+const cv=document.getElementById('c'), hud=document.getElementById('hud'), hint=document.getElementById('hint');
+function fail(m){ const e=document.getElementById('err'); e.style.display='flex'; e.textContent=m; throw new Error(m); }
+const gl=cv.getContext('webgl2',{antialias:false,alpha:false,powerPreference:'high-performance'});
+if(!gl) fail('需要支持 WebGL2 的浏览器');
+if(!gl.getExtension('EXT_color_buffer_float')) fail('该显卡不支持浮点渲染目标 (EXT_color_buffer_float)');
+const floatBlend=!!gl.getExtension('EXT_float_blend');
+const CFMT = floatBlend? gl.RGBA32F : gl.RGBA16F;
+
+function sh(type,src){ const s=gl.createShader(type); gl.shaderSource(s,src); gl.compileShader(s);
+  if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)) fail('Shader 编译失败:\n'+gl.getShaderInfoLog(s)); return s; }
+function prog(vs,fs){ const p=gl.createProgram(); gl.attachShader(p,sh(gl.VERTEX_SHADER,vs)); gl.attachShader(p,sh(gl.FRAGMENT_SHADER,fs)); gl.linkProgram(p);
+  if(!gl.getProgramParameter(p,gl.LINK_STATUS)) fail('Link 失败:\n'+gl.getProgramInfoLog(p));
+  const u={}; const n=gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS); for(let i=0;i<n;i++){ const a=gl.getActiveUniform(p,i); u[a.name.replace('[0]','')]=gl.getUniformLocation(p,a.name);} return {p,u}; }
+function tex(w,h,fmt){ const t=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,t);
+  gl.texStorage2D(gl.TEXTURE_2D,1,fmt,w,h);
+  for(const k of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D,k,gl.NEAREST);
+  for(const k of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D,k,gl.CLAMP_TO_EDGE); return t; }
+function fbo(...ts){ const f=gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER,f);
+  ts.forEach((t,i)=>gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0+i,gl.TEXTURE_2D,t,0));
+  gl.drawBuffers(ts.map((_,i)=>gl.COLOR_ATTACHMENT0+i));
+  if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE) fail('Framebuffer 不完整'); return f; }
+
+const P_ph=prog(PHOTON_VS,PHOTON_FS), P_tr=prog(FS_VS,TRACE_FS), P_ds=prog(FS_VS,DISP_FS);
+const P_dec=prog(FS_VS,`#version 300 es
+precision highp float; out vec4 o; void main(){ o=vec4(0.); }`);
+const accT=[tex(W,H,gl.RGBA32F),tex(W,H,gl.RGBA32F)], gT=tex(W,H,gl.RGBA16F), causT=tex(CAUS,CAUS,CFMT);
+const trF=[fbo(accT[0],gT),fbo(accT[1],gT)], causF=fbo(causT);
+const vao=gl.createVertexArray(); gl.bindVertexArray(vao);
+
+/* ---------------------------------------------------------------- state */
+const st={yaw:.22,pitch:.27,dist:3.55,sunAz:-2.88,sunEl:.68,anim:false,t:0};
+let n=0, causW=0, frame=0, ping=0, dirty=true, causDirty=true;
+const QCAP=+new URLSearchParams(location.search).get("cap")||0;
+const CAP_TRACE=QCAP||2048, CAP_CAUS=QCAP||(floatBlend?1500:40);
+function sunDir(){ const c=Math.cos(st.sunEl); return [c*Math.cos(st.sunAz), Math.sin(st.sunEl), c*Math.sin(st.sunAz)]; }
+function winFor(L){ // place window on wall x=-3 so the beam frames the still life
+  const p=[.35,.5,.0], t=(-3-p[0])/L[0];
+  return {yc:Math.min(Math.max(p[1]+L[1]*t,1.0),3.2), zc:Math.min(Math.max(p[2]+L[2]*t,-1.4),3.4)};
+}
+function cam(){
+  const tg=[.12,.66,.05], cp=Math.cos(st.pitch);
+  const pos=[tg[0]+st.dist*cp*Math.sin(st.yaw), tg[1]+st.dist*Math.sin(st.pitch), tg[2]+st.dist*cp*Math.cos(st.yaw)];
+  const f=norm([tg[0]-pos[0],tg[1]-pos[1],tg[2]-pos[2]]), r=norm(cross(f,[0,1,0])), u=cross(r,f);
+  return {pos,f,r,u};
+}
+const norm=v=>{const l=Math.hypot(...v);return v.map(x=>x/l)}, cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+
+/* ---------------------------------------------------------------- input */
+let drag=null;
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+cv.addEventListener('pointerdown',e=>{ drag={x:e.clientX,y:e.clientY,sun:e.button===2||e.shiftKey}; cv.setPointerCapture(e.pointerId); });
+cv.addEventListener('pointermove',e=>{ if(!drag) return; const dx=e.clientX-drag.x, dy=e.clientY-drag.y; drag.x=e.clientX; drag.y=e.clientY;
+  if(drag.sun){ st.sunAz+=dx*.004; st.sunEl=Math.min(1.15,Math.max(.32,st.sunEl-dy*.003)); causDirty=true; }
+  else { st.yaw=Math.min(1.2,Math.max(-1.0,st.yaw-dx*.005)); st.pitch=Math.min(1.0,Math.max(.05,st.pitch+dy*.004)); }
+  dirty=true; });
+cv.addEventListener('pointerup',()=>drag=null);
+cv.addEventListener('wheel',e=>{ e.preventDefault(); st.dist=Math.min(5.5,Math.max(2.0,st.dist*Math.exp(e.deltaY*.001))); dirty=true; },{passive:false});
+addEventListener('keydown',e=>{ if(e.code==='Space'){ st.anim=!st.anim; dirty=causDirty=true; e.preventDefault(); } });
+setTimeout(()=>hint.style.opacity=0,7000);
+
+function resize(){ const d=Math.min(devicePixelRatio||1,2); cv.width=Math.round(innerWidth*d); cv.height=Math.round(innerHeight*d); }
+addEventListener('resize',resize); resize();
+
+/* ---------------------------------------------------------------- frame */
+let last=performance.now(), fps=60, maxDiff=3, slow=0;
+function loop(now){
+  const dt=Math.min(.1,(now-last)/1000); last=now; fps=fps*.93+(1/Math.max(dt,1e-3))*.07;
+  if(st.anim){ st.t+=dt; st.sunAz=-2.88+Math.sin(st.t*.35)*.45; st.sunEl=.68+Math.sin(st.t*.23)*.18; dirty=causDirty=true; }
+  const L=sunDir(), win=winFor(L);
+  const setCommon=u=>{ gl.uniform3fv(u.uSun,L); gl.uniform4f(u.uWin,win.yc,win.zc,1.35,1.45); gl.uniform2f(u.uMull,win.yc+.55,win.zc+.48); };
+  if(dirty){ n=0; dirty=false; }
+  gl.disable(gl.DEPTH_TEST);
+
+  // ---- photons (caustic map, progressive or exponential when animating)
+  if(causDirty){
+    if(st.anim && causW>0){ // decay
+      const k=.72; gl.bindFramebuffer(gl.FRAMEBUFFER,causF); gl.viewport(0,0,CAUS,CAUS);
+      gl.enable(gl.BLEND); gl.blendColor(0,0,0,k); gl.blendFunc(gl.ZERO,gl.CONSTANT_ALPHA);
+      gl.useProgram(P_dec.p); gl.drawArrays(gl.TRIANGLES,0,3); gl.disable(gl.BLEND); causW*=k;
+    } else { gl.bindFramebuffer(gl.FRAMEBUFFER,causF); gl.clearColor(0,0,0,0); gl.clear(gl.COLOR_BUFFER_BIT); causW=0; }
+    causDirty=false;
+  }
+  if(causW<CAP_CAUS || st.anim){
+    gl.bindFramebuffer(gl.FRAMEBUFFER,causF); gl.viewport(0,0,CAUS,CAUS);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE,gl.ONE);
+    gl.useProgram(P_ph.p); setCommon(P_ph.u);
+    const R=.62, texel=(CAUS_SIZE/CAUS)**2;
+    gl.uniform1i(P_ph.u.uFrame,frame); gl.uniform1f(P_ph.u.uScaleE, Math.PI*R*R*SUN_E/PHOTONS/texel);
+    gl.drawArrays(gl.POINTS,0,PHOTONS); gl.disable(gl.BLEND); causW+=1;
+  }
+
+  // ---- path trace one sample per pixel
+  if(n<CAP_TRACE){
+    const c=cam(), dst=1-ping;
+    gl.bindFramebuffer(gl.FRAMEBUFFER,trF[dst]); gl.viewport(0,0,W,H);
+    gl.useProgram(P_tr.p); setCommon(P_tr.u);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,accT[ping]); gl.uniform1i(P_tr.u.uPrev,0);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D,causT); gl.uniform1i(P_tr.u.uCaus,1);
+    gl.uniform1f(P_tr.u.uCausInv,1/Math.max(causW,1e-3));
+    gl.uniform1f(P_tr.u.uAlpha, st.anim? Math.max(1/(n+1),.25) : 1/(n+1));
+    gl.uniform1i(P_tr.u.uFrame,frame); gl.uniform1i(P_tr.u.uMaxDiff,maxDiff);
+    gl.uniform3fv(P_tr.u.uCamPos,c.pos); gl.uniform3fv(P_tr.u.uCamF,c.f); gl.uniform3fv(P_tr.u.uCamR,c.r); gl.uniform3fv(P_tr.u.uCamU,c.u);
+    gl.uniform1f(P_tr.u.uTanF,Math.tan(18*Math.PI/180));
+    gl.drawArrays(gl.TRIANGLES,0,3); ping=dst; n++;
+  }
+
+  // ---- display, integer-scaled pixels
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null); gl.viewport(0,0,cv.width,cv.height);
+  gl.useProgram(P_ds.p);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D,accT[ping]); gl.uniform1i(P_ds.u.uAcc,0);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D,gT); gl.uniform1i(P_ds.u.uG,1);
+  let sc=Math.min(cv.width/W,cv.height/H); if(sc>=1) sc=Math.floor(sc);
+  gl.uniform1f(P_ds.u.uScale,sc); gl.uniform2f(P_ds.u.uOff,Math.floor((cv.width-W*sc)/2),Math.floor((cv.height-H*sc)/2));
+  gl.drawArrays(gl.TRIANGLES,0,3);
+
+  // adaptive bounce depth keeps interaction fluid on slow GPUs
+  if(n<CAP_TRACE && n>8){ if(fps<45) slow++; else slow=Math.max(0,slow-1); if(slow>40&&maxDiff>2){maxDiff=2;slow=0;} }
+  frame++;
+  hud.textContent=`${fps.toFixed(0)} fps · ${n>=CAP_TRACE?'收敛':n+' spp'} · 光子 ${(Math.round(causW)*PHOTONS/1e6).toFixed(1)}M`;
+  window.__stats={fps,n,causW,frame};
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
