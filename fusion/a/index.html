@@ -1,0 +1,29 @@
+<!doctype html>
+<!--
+  A 水彩绘本岛 — watercolor picture-book island (style test for Qea)
+  Code: written for this demo (WebGL2, no build step, no CDN at runtime).
+  Libraries bundled locally (MIT): three.js r183 + OrbitControls + BufferGeometryUtils — https://github.com/mrdoob/three.js (MIT)
+  Technique references (ideas only, no code copied):
+   - Ghibli-style SDF clouds, posterized lighting — @chrismaldona2, https://github.com/chrismaldona2/tsl-procedural-stylized-clouds
+     (WebGPU/TSL, repo has no license file -> idea re-implemented as toon-banded blob clouds in WebGL)
+   - Stylized wind grass / trees — @andreeliasdev, https://github.com/dedekpo/stylized-scene (MIT, WebGPU/TSL -> idea ported to GLSL)
+   - Painterly vegetation — 00GameDevs, https://00gamedevs.com/en/shaders/custom-painterly-vegetation/
+   - Watercolor post look — "Susurrus" by Xianyao Wei (@BeachSad2), https://tympanus.net/codrops/2026/04/24/susurrus-crafting-a-cozy-watercolor-world-with-three-js-and-shaders/
+-->
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>水彩绘本岛</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#f4efe3;}
+  canvas{display:block;width:100vw;height:100vh;touch-action:none;}
+</style>
+<script type="importmap">
+{ "imports": { "three": "./js/three.module.min.js" } }
+</script>
+</head>
+<body>
+<script type="module" src="./main.js"></script>
+</body>
+</html>

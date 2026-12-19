@@ -1,0 +1,32 @@
+<!doctype html>
+<!--
+  C 纸艺水彩剧场 (paper-cut watercolour theatre) — style demo for Qea.
+  Credits / open-source code used:
+  - three.js r183 (MIT) — https://github.com/mrdoob/three.js — js/three.module.min.js, js/three.core.min.js
+  - xikhar/papercraft (MIT, © 2026 Shikhar) — https://github.com/xikhar/papercraft
+      js/paperkit-2d.js copied unchanged (paper sheet, normal map, rough scissor-cut outlines, colour helpers);
+      material rules (matte paper, cut edge lip, warm key + soft coloured shadows) follow its look notes.
+      License text: js/LICENSE-papercraft.txt
+  - Watercolour treatment (wet-edge pooling, wet-in-wet bleeds, cauliflower blooms, granulation) written for this demo,
+    after the classic edge-darkening / granulation model (Curtis et al. 1997; Montesdeoca et al. MNPR). No code copied.
+  - The @kaulabs papercraft post's source and Susurrus (@BeachSad2) were not found as public code; not used.
+-->
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>纸艺水彩剧场</title>
+<style>
+  html,body{margin:0;height:100%;background:#f6efdf;overflow:hidden;overscroll-behavior:none}
+  #c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;opacity:0;transition:opacity 1.2s ease}
+  #c.on{opacity:1}
+  #v{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 45%,rgba(0,0,0,0) 55%,rgba(110,80,50,.16) 100%)}
+</style>
+<script type="importmap">{"imports":{"three":"./js/three.module.min.js"}}</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="v"></div>
+<script type="module" src="./js/main.js"></script>
+</body>
+</html>
